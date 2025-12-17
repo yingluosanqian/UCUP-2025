@@ -1,0 +1,4 @@
+*.out
+*.score
+*.log
+*.pyc
