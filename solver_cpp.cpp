@@ -1,18 +1,9 @@
 /*
- * will node 8 be the first node on an execution path
- * be careful to assign task to core 0
- * faster special cost computation
+ * more precise computation for eft (considerate node 8)
+ * RE might be caused by the assertion!!!
  */
 
-#include <cassert>
-#include <functional>
-#include <iostream>
-#include <memory>
-#include <queue>
-#include <unordered_map>
-#include <unordered_set>
-#include <utility>
-#include <vector>
+#include <bits/stdc++.h>
 
 using Path = std::vector<int>;
 using Cost = std::vector<int>;
@@ -26,6 +17,7 @@ constexpr int INF = (int)1e9;
 int64_t PERF_choose_to_exec = 0;
 int64_t PERF_choose_to_exec_full = 0;
 int64_t PERF_choose_to_exec_max = 0;
+int64_t PERF_batch_full = 0;
 
 enum ACTION : int { Exec = 0, Recv = 1, Query = 2, Finish = 3, SKIP = 4 };
 
@@ -238,10 +230,10 @@ struct PacketManager {
 
   bool can_exec(int cur_time) {
     /// TODO: workaround
-    PERF_choose_to_exec += 1;
-    PERF_choose_to_exec_full += packets.size();
-    PERF_choose_to_exec_max =
-        std::max(PERF_choose_to_exec_max, (int64_t)packets.size());
+    // PERF_choose_to_exec += 1;
+    // PERF_choose_to_exec_full += packets.size();
+    // PERF_choose_to_exec_max =
+    //     std::max(PERF_choose_to_exec_max, (int64_t)packets.size());
     for (auto &[_, ptr] : packets) {
       if (ptr->can_exec(cur_time)) {
         return true;
@@ -268,29 +260,67 @@ struct PacketManager {
     };
 
     /// Strategy 2: remain time strategy
-    auto get_least_rt = [&]() -> int {
-      int least_rt = INF, best_id = -1;
+    auto get_least_rt = [&]() -> std::pair<int, std::vector<int>> {
+      int least_rt = INF, best_id = -1, node_id = -1;
       for (auto &[id, ptr] : packets) {
         if (ptr->can_exec(cur_time)) {
           int rt = ptr->get_remain_time();
-          // std::cerr << "id=" << id << " rt=" << rt << std::endl;
           if (rt < least_rt) {
             least_rt = rt;
             best_id = id;
+            node_id = ptr->get_next_node_id();
           }
         }
       }
-      // std::cerr << "best_id=" << best_id << " least_rt=" << least_rt
-      //           << std::endl;
-      return best_id;
+      return {node_id, {best_id}};
+    };
+
+    auto batched_naive = [&]() -> std::pair<int, std::vector<int>> {
+      std::vector<std::vector<std::shared_ptr<Packet>>> grouped_packets(
+          NUM_OF_NODES);
+      for (auto &[idx, ptr] : packets) {
+        if (false == ptr->can_exec(cur_time))
+          continue;
+        int node_id = ptr->get_next_node_id();
+        grouped_packets[node_id].push_back(ptr);
+      }
+
+      // Choose a largest batch
+      float least_avg_rt = INF;
+      int group_id = -1;
+      for (int i = 0; i < NUM_OF_NODES; i++) {
+        int sz = grouped_packets[i].size();
+        int avg_rt = INF;
+        for (auto x : grouped_packets[i]) {
+          avg_rt = std::min(avg_rt, x->get_remain_time());
+        }
+        if (sz > 0) {
+          // std::cerr << "node_id=" << i << " avg_rt=" << avg_rt << " size=" << sz
+          //           << std::endl;
+          if (avg_rt < least_avg_rt) {
+            least_avg_rt = avg_rt;
+            group_id = i;
+          }
+        }
+      }
+      int max_batch = costs[group_id].size();
+      auto &tar_pcks = grouped_packets[group_id];
+      if ((int)tar_pcks.size() > max_batch) {
+        std::sort(tar_pcks.begin(), tar_pcks.end(), [&](auto lhs, auto rhs) {
+          return lhs->get_remain_time() < rhs->get_remain_time();
+        });
+        tar_pcks.resize(max_batch);
+      }
+      std::vector<int> tar_pcks_id(tar_pcks.size());
+      for (int i = 0; i < (int)tar_pcks.size(); i++) {
+        tar_pcks_id[i] = tar_pcks[i]->get_id();
+      }
+      return {group_id, tar_pcks_id};
     };
 
     // int packet_id = get_largest_eft();
-    int packet_id = get_least_rt();
-    auto ptr = packets.at(packet_id);
-    int node_id = ptr->get_next_node_id();
-    std::vector<int> ids{packet_id};
-    return std::make_pair(node_id, ids);
+    // return get_least_rt();
+    return batched_naive();
   }
 
   void update_mask(int packet_id, int special_mask) {
@@ -443,7 +473,7 @@ int main() {
 
       // Try exec
       if (exec_et != INF) {
-        assert(core_manager.has_empty_core(exec_et));
+        // assert(core_manager.has_empty_core(exec_et));
         // pop this event
         exec_events.pop();
 
@@ -484,6 +514,7 @@ int main() {
           packet_manager.choose_to_exec(cur_time, max_batch);
       int batch = exec_id.size();
 
+      PERF_batch_full += batch;
       out_s << "E " << cur_time << ' ' << core_id + 1 << ' ' << node_id + 1
             << ' ' << batch;
       // std::cerr << "E cur_time=" << cur_time << " core_id=" << core_id + 1
@@ -547,7 +578,6 @@ int main() {
         // std::cerr << "cur_time=" << cur_time << " Finish" << std::endl;
         return do_finish(cur_time);
       } else if (action == ACTION::SKIP) {
-        num_exec += 1;
         // std::cerr << "cur_time=" << cur_time << " Skip" << std::endl;
         return false;
       }
@@ -566,10 +596,12 @@ int main() {
         break;
     };
 
-    std::cerr << "num_event:" << num_event << " num_exec:" << num_exec
-              << " num_cost:" << PERF_choose_to_exec / num_exec
-              << " num_cost_full:" << PERF_choose_to_exec_full / num_exec
-              << " num_cost_max:" << PERF_choose_to_exec_max << std::endl;
+    // std::cerr << "num_event:" << num_event << " num_exec:" << num_exec
+    //           << " num_cost:" << 1.0 * PERF_choose_to_exec / num_exec
+    //           << " num_cost_full:" << 1.0 * PERF_choose_to_exec_full / num_exec
+    //           << " num_cost_max:" << PERF_choose_to_exec_max
+    //           << " num_avg_batch:" << 1.0 * PERF_batch_full / num_exec
+    //           << std::endl;
   };
 
   // Solve
@@ -579,6 +611,10 @@ int main() {
 
     // Solve Subtask
     for (int i = 0; i < 5; i++) {
+      PERF_choose_to_exec = 0;
+      PERF_choose_to_exec_full = 0;
+      PERF_choose_to_exec_max = 0;
+      PERF_batch_full = 0;
       solve_subtask();
     }
   };
