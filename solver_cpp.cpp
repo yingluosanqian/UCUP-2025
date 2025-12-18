@@ -22,31 +22,6 @@ constexpr int SPECIAL_NODE_ID = 7;
 
 enum ACTION : int { Recv = 0, Exec = 1, Query = 2, Finish = 3, SKIP = 4 };
 
-// Removable Heap
-template <typename T, typename Cmp> struct Set {
-  std::priority_queue<T, std::vector<T>, Cmp> a, b;
-
-  void push(T t) { a.emplace(t); }
-
-  void erase(T t) { b.emplace(t); }
-
-  T top() {
-    while (!b.empty() && a.top() == b.top()) {
-      a.pop();
-      b.pop();
-    }
-    return a.top();
-  }
-
-  bool empty() {
-    while (!b.empty() && a.top() == b.top()) {
-      a.pop();
-      b.pop();
-    }
-    return a.empty();
-  }
-};
-
 // Core & Core Manager
 struct Core {
   int earlist_free_time;
@@ -168,17 +143,6 @@ struct Packet {
     // std::cerr << "[Pass] id=" << id << std::endl;
     return cur_time >= get_next_avai_time();
   }
-
-  bool operator<(const Packet &other) const {
-    return next_avai_time > other.next_avai_time;
-  }
-};
-
-struct PacketComparator {
-  bool operator()(const std::shared_ptr<Packet> &a,
-                  const std::shared_ptr<Packet> &b) const {
-    return *a < *b;
-  }
 };
 
 struct PacketManager {
@@ -188,7 +152,6 @@ struct PacketManager {
   int c_switch;
   Cost special_costs_result;
   const std::vector<Cost> &costs;
-  Set<std::shared_ptr<Packet>, PacketComparator> ordered_packets;
 
   PacketManager(int c_switch_, const std::vector<Cost> &costs_,
                 const Cost &special_costs_)
@@ -207,7 +170,6 @@ struct PacketManager {
 
   void add(std::shared_ptr<Packet> packet) {
     packets.emplace(packet->id, packet);
-    ordered_packets.push(packet);
   }
 
   void exec(const std::vector<int> &packet_ids, int core_id,
@@ -219,11 +181,9 @@ struct PacketManager {
       if (packet_ptr->need_special_task()) {
         // std::cerr << "[Insert]" << std::endl;
         need_special_packets_id.insert(id);
-        ordered_packets.erase(packet_ptr);
       }
       if (packet_ptr->finish()) {
         packets.erase(id);
-        ordered_packets.erase(packet_ptr);
         finish_num += 1;
       }
     };
@@ -256,54 +216,23 @@ struct PacketManager {
 
   bool can_exec(int cur_time) {
     /// TODO: workaround
-    if (ordered_packets.empty()) {
-      return false;
+    for (auto &[_, ptr] : packets) {
+      if (ptr->can_exec(cur_time)) {
+        return true;
+      }
     }
-    auto x = ordered_packets.top();
-    auto debug_packets = ordered_packets;
-    while (!debug_packets.empty()) {
-      auto tp = debug_packets.top();
-      std::cerr << "id=" << tp->id << " time=" << tp->get_next_avai_time() << std::endl;
-      debug_packets.erase(tp);
-    }
-    if (x->can_exec(cur_time))
-      return true;
-    // for (auto &[_, ptr] : packets) {
-    //   if (ptr->can_exec(cur_time)) {
-    //     return true;
-    //   }
-    // }
     return false;
   }
 
   std::pair<int, std::vector<int>> choose_to_exec(int cur_time, int max_batch) {
     /// TODO: workaround
-
     for (auto &[id, ptr] : packets) {
       if (ptr->can_exec(cur_time)) {
         int node_id = ptr->get_next_node_id();
         std::vector<int> ids{id};
-        std::cerr << "> avai_id=" << id << " time=" << ptr->get_next_avai_time()
-                  << std::endl;
-        break;
+        return std::make_pair(node_id, ids);
       }
     }
-    auto x = ordered_packets.top();
-    if (x->can_exec(cur_time)) {
-      int node_id = x->get_next_node_id();
-      std::vector<int> ids{x->get_id()};
-      std::cerr << "fast_id=" << x->get_id()
-                << " time=" << x->get_next_avai_time() << std::endl;
-      return std::make_pair(node_id, ids);
-    }
-    std::cerr << "Failed" << std::endl;
-    // for (auto &[id, ptr] : packets) {
-    //   if (ptr->can_exec(cur_time)) {
-    //     int node_id = ptr->get_next_node_id();
-    //     std::vector<int> ids{id};
-    //     return std::make_pair(node_id, ids);
-    //   }
-    // }
     return {-1, {}};
   }
 
@@ -313,7 +242,6 @@ struct PacketManager {
     // std::cerr << "[Erase]"
     //           << " packet_id=" << packet_id << std::endl;
     need_special_packets_id.erase(packet_id);
-    ordered_packets.push(packet_ptr);
   }
 
   int get_finish_num() const { return finish_num; }
