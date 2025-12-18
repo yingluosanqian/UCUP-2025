@@ -17,7 +17,7 @@
 using Path = std::vector<int>;
 using Cost = std::vector<int>;
 
-constexpr int NUM_OF_packet_TYPE = 7;
+constexpr int NUM_OF_PACKET_TYPE = 7;
 constexpr int NUM_OF_NODES = 20;
 constexpr int NUM_OF_SPECIAL_TASK = 8;
 constexpr int SPECIAL_NODE_ID = 7;
@@ -25,6 +25,7 @@ constexpr int INF = (int)1e9;
 
 int64_t PERF_choose_to_exec = 0;
 int64_t PERF_choose_to_exec_full = 0;
+int64_t PERF_choose_to_exec_max = 0;
 
 enum ACTION : int { Exec = 0, Recv = 1, Query = 2, Finish = 3, SKIP = 4 };
 
@@ -89,31 +90,40 @@ struct Packet {
   int special_cost;
   int step;
   const Path &path;
+  const Cost &acc_cost;
   bool done;
+  int eft = 0;
 
   Packet() = delete;
   Packet(int id_, int arrive_time_, int next_avai_time_, int type_,
-         int timeout_, const std::vector<Path> &paths)
+         int timeout_, const std::vector<Path> &paths,
+         const std::vector<Cost> &acc_costs_)
       : id(id_), core_id(-1), arrive_time(arrive_time_),
         next_avai_time(next_avai_time_), finish_time(-1), type(type_ - 1),
         timeout(timeout_), special_mask(-1), step(0), path(paths[type]),
-        done(false) {}
+        acc_cost(acc_costs_[type]), done(false) {
+    eft = next_avai_time_ + acc_cost[0];
+  }
 
   static std::shared_ptr<Packet> Read(const std::vector<Path> &paths,
+                                      const std::vector<Cost> &acc_costs_,
                                       int next_avai_time,
                                       std::istream &in = std::cin) {
     int id, arrive_time, type, timeout;
     in >> id >> arrive_time >> type >> timeout;
     return std::make_shared<Packet>(id, arrive_time, next_avai_time, type,
-                                    timeout, paths);
+                                    timeout, paths, acc_costs_);
   }
 
   void exec(int core_id_, int next_avai_time_) {
     core_id = core_id_;
     next_avai_time = next_avai_time_;
     step += 1;
+    eft = next_avai_time;
     if (step == (int)path.size()) {
       done = true;
+    } else {
+      eft += acc_cost[step];
     }
   }
 
@@ -143,11 +153,12 @@ struct Packet {
   int get_special_cost() const { return special_cost; }
   int get_next_node_id() const { return path.at(step); }
   int get_next_avai_time() const { return next_avai_time; }
+  int get_eft() const { return eft; }
+  int get_remain_time() const { return arrive_time + timeout - eft; }
 
   bool can_exec(int cur_time) const {
     if (need_special_task())
       return false;
-    // std::cerr << "[Pass] id=" << id << std::endl;
     return cur_time >= get_next_avai_time();
   }
 };
@@ -156,8 +167,8 @@ struct PacketManager {
   std::unordered_map<int, std::shared_ptr<Packet>> packets;
   int finish_num;
   int c_switch;
-  Cost special_costs_result;
   const std::vector<Cost> &costs;
+  Cost special_costs_result;
   using QueryEvents =
       std::priority_queue<std::pair<int, int>, std::vector<std::pair<int, int>>,
                           std::greater<std::pair<int, int>>>;
@@ -229,6 +240,8 @@ struct PacketManager {
     /// TODO: workaround
     PERF_choose_to_exec += 1;
     PERF_choose_to_exec_full += packets.size();
+    PERF_choose_to_exec_max =
+        std::max(PERF_choose_to_exec_max, (int64_t)packets.size());
     for (auto &[_, ptr] : packets) {
       if (ptr->can_exec(cur_time)) {
         return true;
@@ -239,14 +252,45 @@ struct PacketManager {
 
   std::pair<int, std::vector<int>> choose_to_exec(int cur_time, int max_batch) {
     /// TODO: workaround
-    for (auto &[id, ptr] : packets) {
-      if (ptr->can_exec(cur_time)) {
-        int node_id = ptr->get_next_node_id();
-        std::vector<int> ids{id};
-        return std::make_pair(node_id, ids);
+    /// Strategy 1: EFT strategy
+    auto get_largest_eft = [&]() -> int {
+      int largest_eft = -1, best_id = -1;
+      for (auto &[id, ptr] : packets) {
+        if (ptr->can_exec(cur_time)) {
+          int eft = ptr->get_eft();
+          if (largest_eft == -1 || eft > largest_eft) {
+            largest_eft = eft;
+            best_id = id;
+          }
+        }
       }
-    }
-    return {-1, {}};
+      return best_id;
+    };
+
+    /// Strategy 2: remain time strategy
+    auto get_least_rt = [&]() -> int {
+      int least_rt = INF, best_id = -1;
+      for (auto &[id, ptr] : packets) {
+        if (ptr->can_exec(cur_time)) {
+          int rt = ptr->get_remain_time();
+          // std::cerr << "id=" << id << " rt=" << rt << std::endl;
+          if (rt < least_rt) {
+            least_rt = rt;
+            best_id = id;
+          }
+        }
+      }
+      // std::cerr << "best_id=" << best_id << " least_rt=" << least_rt
+      //           << std::endl;
+      return best_id;
+    };
+
+    // int packet_id = get_largest_eft();
+    int packet_id = get_least_rt();
+    auto ptr = packets.at(packet_id);
+    int node_id = ptr->get_next_node_id();
+    std::vector<int> ids{packet_id};
+    return std::make_pair(node_id, ids);
   }
 
   void update_mask(int packet_id, int special_mask) {
@@ -280,8 +324,10 @@ int main() {
   // auto &err_s = std::cerr;
 
   // Problem Config
-  std::vector<Path> paths(NUM_OF_packet_TYPE);
+  std::vector<Path> paths(NUM_OF_PACKET_TYPE);
   std::vector<Cost> costs(NUM_OF_NODES);
+  Cost avg_costs(NUM_OF_NODES);
+  std::vector<Cost> acc_costs(NUM_OF_PACKET_TYPE);
   Cost special_costs(NUM_OF_SPECIAL_TASK);
   int num_cores, c_switch, c_r;
 
@@ -298,12 +344,31 @@ int main() {
     }
 
     // Computation Graph
-    for (auto &cost : costs) {
+    for (int node_id = 0; node_id < NUM_OF_NODES; node_id++) {
+      auto &cost = costs[node_id];
       int batch;
       std::cin >> batch;
       cost.resize(batch);
-      for (auto &value : cost) {
-        std::cin >> value;
+      for (int batch_id = 0; batch_id < batch; batch_id++) {
+        std::cin >> cost[batch_id];
+        avg_costs[node_id] += cost[batch_id] / (batch_id + 1);
+      }
+      avg_costs[node_id] /= batch;
+    }
+
+    // Acc Cost
+    for (int type_id = 0; type_id < NUM_OF_PACKET_TYPE; type_id++) {
+      auto &acc_cost = acc_costs[type_id];
+      const auto &path = paths[type_id];
+
+      int len = path.size();
+      acc_cost.resize(len);
+      for (int i = len - 1; i >= 0; i--) {
+        if (i == len - 1) {
+          acc_cost[i] = avg_costs[path[i]];
+        } else {
+          acc_cost[i] = acc_cost[i + 1] + avg_costs[path[i]];
+        }
       }
     }
 
@@ -390,7 +455,7 @@ int main() {
         } else {
           int next_avai_time = recv_manager.get_next_avai_time();
           recv_events.push(next_avai_time);
-          exec_events.push(next_avai_time + c_r);
+          exec_events.push(next_avai_time + 1);
         }
       }
       return {ACTION::SKIP, last_time};
@@ -403,7 +468,7 @@ int main() {
       int p;
       std::cin >> p;
       for (int i = 0; i < p; i++) {
-        auto ptr = Packet::Read(paths, cur_time + c_r);
+        auto ptr = Packet::Read(paths, acc_costs, cur_time + c_r);
         packet_manager.add(ptr);
       }
       recv_manager.recv(cur_time);
@@ -501,10 +566,10 @@ int main() {
         break;
     };
 
-    // std::cerr << "num_event:" << num_event << " num_exec:" << num_exec
-    //           << " num_cost:" << PERF_choose_to_exec / num_exec
-    //           << " num_cost_full:" << PERF_choose_to_exec_full / num_exec
-    //           << std::endl;
+    std::cerr << "num_event:" << num_event << " num_exec:" << num_exec
+              << " num_cost:" << PERF_choose_to_exec / num_exec
+              << " num_cost_full:" << PERF_choose_to_exec_full / num_exec
+              << " num_cost_max:" << PERF_choose_to_exec_max << std::endl;
   };
 
   // Solve
