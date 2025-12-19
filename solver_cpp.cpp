@@ -15,8 +15,10 @@ constexpr int NUM_OF_NODES = 20;
 constexpr int NUM_OF_SPECIAL_TASK = 8;
 constexpr int SPECIAL_NODE_ID = 7;
 constexpr int VeryBigInt = (int)5e8;
-// constexpr int NotVeryBigInt = (int)2e8;
+constexpr float DeadRT = 2e8f;
 constexpr int INF = (int)1e9;
+
+bool is_timeout(float rt) { return rt >= DeadRT; }
 
 int64_t PERF_choose_to_exec = 0;
 int64_t PERF_choose_to_exec_full = 0;
@@ -56,9 +58,7 @@ template <typename T, typename Heap> struct RmHeap {
 // Core & Core Manager
 struct Core {
   int earlist_free_time;
-  const Cost<int> &cost;
-  Core() = delete;
-  Core(const Cost<int> &cost_) : earlist_free_time(1), cost(cost_) {}
+  Core() : earlist_free_time(1) {}
 
   void exec(int next_avai_time_) { earlist_free_time = next_avai_time_; }
 };
@@ -68,12 +68,7 @@ struct CoreManager {
   std::vector<Core> cores;
 
   CoreManager() = delete;
-  CoreManager(int num_cores_, const std::vector<Cost<int>> &costs_)
-      : num_cores(num_cores_) {
-    for (int i = 0; i < num_cores; i++) {
-      cores.emplace_back(costs_[i]);
-    }
-  }
+  CoreManager(int num_cores_) : num_cores(num_cores_), cores(num_cores) {}
 
   bool has_empty_core(int cur_time) const {
     for (int i = 0; i < num_cores; i++) {
@@ -86,14 +81,14 @@ struct CoreManager {
     return false;
   }
 
-  std::pair<int, int> choose_to_exec(int cur_time) {
+  int choose_to_exec(int cur_time) {
     /// TODO: workaround
     for (int i = 0; i < num_cores; i++) {
       if (cur_time >= cores[i].earlist_free_time) {
-        return std::make_pair(i, cores[i].cost.size());
+        return i;
       }
     }
-    return {-1, -1};
+    return -1;
   }
 
   void exec(int core_id, int next_avai_time) {
@@ -127,8 +122,8 @@ struct Packet {
       : id(id_), core_id(-1), arrive_time(arrive_time_),
         next_avai_time(next_avai_time_), finish_time(-1), type(type_ - 1),
         timeout(timeout_), num_sp(num_sp_[type]), special_mask(-1),
-        special_cost(0), step(0), path(paths[type]), acc_cost(acc_costs_[type]),
-        done(false) {
+        special_cost(worst_sp_cost_), step(0), path(paths[type]),
+        acc_cost(acc_costs_[type]), done(false) {
     eft = next_avai_time_ + acc_cost[0] + num_sp * special_cost;
   }
 
@@ -296,10 +291,10 @@ struct PacketManager {
     return false;
   }
 
-  std::pair<int, std::vector<int>> choose_to_exec(int cur_time, int max_batch) {
+  std::pair<int, std::vector<int>> choose_to_exec(int cur_time) {
     /// TODO: workaround
     auto batched_naive = [&]() -> std::pair<int, std::vector<int>> {
-      // Choose a largest batch
+      // Choose a node_id to exec
       float best_priority;
       int gid = -1;
       for (int i = 0; i < NUM_OF_NODES; i++) {
@@ -311,20 +306,53 @@ struct PacketManager {
           gid = i;
         }
       }
+
+      // Choose a batch num to exec
       const auto &cost = costs[gid];
       int max_batch = cost.size();
       auto &tar_pcks = g_pcks[gid];
-      std::vector<int> exec_ids;
+
+      int best_batch = -1;
+      float best_score = 0;
+      std::vector<std::pair<float, int>> poped;
       for (int i = 0; i < max_batch; i++) {
         if (tar_pcks.empty())
           break;
-        auto [_, pid] = tar_pcks.top();
-        if (i > 0 && -best_priority >= 0 &&
-            -best_priority - (cost[i] - cost[0]) < 0)
-          break;
+        poped.emplace_back(tar_pcks.top());
         tar_pcks.pop();
-        exec_ids.emplace_back(pid);
       }
+      int num_poped = poped.size();
+      for (int i = 0; i < num_poped; i++) {
+        // calc current score
+        float cur_cost = cost[i];
+        int num_timeout = 0;
+        for (int j = 0; j <= i; j++) {
+          float rt = -poped[j].first;
+          if (j <= i) {
+            float ex_cost = cur_cost - cost[0];
+            if (!is_timeout(rt) && rt - ex_cost < 0) {
+              num_timeout += 1;
+            }
+          } else {
+            float ex_cost = cur_cost;
+            if (!is_timeout(rt) && rt - ex_cost < 0) {
+              num_timeout += 1;
+            }
+          }
+        }
+        float score = -num_timeout;
+        if (best_batch == -1 || score >= best_score) {
+          best_batch = i + 1;
+          best_score = score;
+        }
+      }
+      while (poped.size() > best_batch) {
+        tar_pcks.push(poped.back());
+        poped.pop_back();
+      }
+      std::vector<int> exec_ids;
+      for (auto [_, id] : poped)
+        exec_ids.emplace_back(id);
       return {gid, exec_ids};
     };
 
@@ -443,7 +471,7 @@ int main() {
     SmallHeap<int> recv_events, exec_events, finish_events;
     using QueryInfo = std::pair<int, int>;
     SmallHeap<QueryInfo> query_events;
-    CoreManager core_manager(num_cores, costs);
+    CoreManager core_manager(num_cores);
     PacketManager packet_manager(c_switch, costs, special_costs, query_events);
     RecvManager recv_manager(c_r);
 
@@ -527,9 +555,8 @@ int main() {
     // Exec
     auto do_exec = [&](int cur_time) -> bool {
       /// TODO: workaround
-      auto [core_id, max_batch] = core_manager.choose_to_exec(cur_time);
-      auto [node_id, exec_id] =
-          packet_manager.choose_to_exec(cur_time, max_batch);
+      auto core_id = core_manager.choose_to_exec(cur_time);
+      auto [node_id, exec_id] = packet_manager.choose_to_exec(cur_time);
       int batch = exec_id.size();
 
       PERF_batch_full += batch;
