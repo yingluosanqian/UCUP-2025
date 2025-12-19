@@ -1,7 +1,5 @@
 /*
  * too big batch cause much more timeout!!!
- * why query first ?
- * sort g_pcks
  */
 
 #include <bits/stdc++.h>
@@ -298,6 +296,15 @@ struct PacketManager {
                                                      int second_time) {
     float next_core_time = std::max(second_time, cur_time);
 
+    auto sort_pcks = [&]() {
+      for (auto &ptrs : g_pcks)
+        std::sort(ptrs.begin(), ptrs.end(),
+                  [&](const auto &lhs, const auto &rhs) {
+                    return lhs->get_remain_time(cur_time) <
+                           rhs->get_remain_time(cur_time);
+                  });
+    };
+
     auto batched_naive = [&]() {
       std::vector<std::vector<PckPtr>> poped(NUM_OF_NODES);
 
@@ -392,6 +399,7 @@ struct PacketManager {
       return std::make_pair(best_nid, exec_ptrs);
     };
 
+    sort_pcks();
     load_pck_buffer(cur_time);
     return batched_naive();
   }
