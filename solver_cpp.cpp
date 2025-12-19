@@ -15,6 +15,7 @@ constexpr int NUM_OF_NODES = 20;
 constexpr int NUM_OF_SPECIAL_TASK = 8;
 constexpr int SPECIAL_NODE_ID = 7;
 constexpr int VeryBigInt = (int)5e8;
+// constexpr int NotVeryBigInt = (int)2e8;
 constexpr int INF = (int)1e9;
 
 int64_t PERF_choose_to_exec = 0;
@@ -126,8 +127,8 @@ struct Packet {
       : id(id_), core_id(-1), arrive_time(arrive_time_),
         next_avai_time(next_avai_time_), finish_time(-1), type(type_ - 1),
         timeout(timeout_), num_sp(num_sp_[type]), special_mask(-1),
-        special_cost(worst_sp_cost_), step(0), path(paths[type]),
-        acc_cost(acc_costs_[type]), done(false) {
+        special_cost(0), step(0), path(paths[type]), acc_cost(acc_costs_[type]),
+        done(false) {
     eft = next_avai_time_ + acc_cost[0] + num_sp * special_cost;
   }
 
@@ -189,6 +190,7 @@ struct Packet {
     }
     return rt;
   }
+  float get_priority() const { return -get_remain_time(); }
 
   bool can_exec(int cur_time) const {
     if (need_special_task())
@@ -199,10 +201,9 @@ struct Packet {
 
 struct PacketManager {
   using WPid = std::pair<float, int>;
-  using GroupedPck = std::vector<RmHeap<WPid, SmallHeap<WPid>>>;
 
   std::unordered_map<int, std::shared_ptr<Packet>> packets;
-  GroupedPck g_pcks;
+  std::vector<BigHeap<WPid>> g_pcks;
   SmallHeap<std::pair<int, int>> buf_pcks;
   int finish_num;
   int c_switch;
@@ -282,8 +283,7 @@ struct PacketManager {
         break;
       buf_pcks.pop();
       auto pck_ptr = packets.at(pid);
-      g_pcks[pck_ptr->get_next_node_id()].push(
-          {pck_ptr->get_remain_time(), pid});
+      g_pcks[pck_ptr->get_next_node_id()].push({pck_ptr->get_priority(), pid});
     }
   }
 
@@ -300,14 +300,14 @@ struct PacketManager {
     /// TODO: workaround
     auto batched_naive = [&]() -> std::pair<int, std::vector<int>> {
       // Choose a largest batch
-      float least_avg_rt = INF;
+      float best_priority;
       int gid = -1;
       for (int i = 0; i < NUM_OF_NODES; i++) {
         if (g_pcks[i].empty())
           continue;
-        auto [rt, _] = g_pcks[i].top();
-        if (rt < least_avg_rt) {
-          least_avg_rt = rt;
+        auto [priority, _] = g_pcks[i].top();
+        if (gid == -1 || priority > best_priority) {
+          best_priority = priority;
           gid = i;
         }
       }
@@ -318,9 +318,10 @@ struct PacketManager {
       for (int i = 0; i < max_batch; i++) {
         if (tar_pcks.empty())
           break;
-        if (least_avg_rt >= 0 && least_avg_rt - (cost[i] - cost[0]) < 0)
-          break;
         auto [_, pid] = tar_pcks.top();
+        if (i > 0 && -best_priority >= 0 &&
+            -best_priority - (cost[i] - cost[0]) < 0)
+          break;
         tar_pcks.pop();
         exec_ids.emplace_back(pid);
       }
@@ -532,13 +533,13 @@ int main() {
       int batch = exec_id.size();
 
       PERF_batch_full += batch;
-      out_s << "E " << cur_time << ' ' << core_id + 1 << ' ' << node_id + 1
-            << ' ' << batch;
       // std::cerr << "E cur_time=" << cur_time << " core_id=" << core_id + 1
       //           << " node_id=" << node_id + 1 << " batch=" << batch;
+      out_s << "E " << cur_time << ' ' << core_id + 1 << ' ' << node_id + 1
+            << ' ' << batch;
       for (auto id : exec_id) {
-        out_s << ' ' << id;
         // std::cerr << " id=" << id;
+        out_s << ' ' << id;
       }
       out_s << std::endl;
       // std::cerr << std::endl;
