@@ -1,13 +1,20 @@
 /*
- * more precise computation for eft (considerate node 8)
- * RE might be caused by the assertion!!!
  * too big batch cause much more timeout!!!
  */
 
 #include <bits/stdc++.h>
+#include <cassert>
+#include <functional>
+#include <memory>
+#include <queue>
+#include <utility>
+#include <vector>
 
 using Path = std::vector<int>;
 template <typename T> using Cost = std::vector<T>;
+template <typename T> using BigHeap = std::priority_queue<T>;
+template <typename T>
+using SmallHeap = std::priority_queue<T, std::vector<T>, std::greater<T>>;
 
 constexpr int NUM_OF_PACKET_TYPE = 7;
 constexpr int NUM_OF_NODES = 20;
@@ -22,6 +29,33 @@ int64_t PERF_batch_full = 0;
 int64_t PERF_switch_all = 0;
 
 enum ACTION : int { Exec = 0, Recv = 1, Query = 2, Finish = 3, SKIP = 4 };
+
+template <typename T, typename Heap> struct RmHeap {
+  Heap a, b;
+  void push(T t) { a.emplace(t); }
+  void erase(T t) { b.emplace(t); }
+  T top() {
+    while (!b.empty() && a.top() == b.top()) {
+      a.pop();
+      b.pop();
+    }
+    return a.top();
+  }
+  void pop() {
+    while (!b.empty() && a.top() == b.top()) {
+      a.pop();
+      b.pop();
+    }
+    a.pop();
+  }
+  bool empty() {
+    while (!b.empty() && a.top() == b.top()) {
+      a.pop();
+      b.pop();
+    }
+    return a.empty();
+  }
+};
 
 // Core & Core Manager
 struct Core {
@@ -86,7 +120,7 @@ struct Packet {
   const Path &path;
   const Cost<float> &acc_cost;
   bool done;
-  int eft = 0;
+  float eft = 0.0;
 
   Packet() = delete;
   Packet(int id_, int arrive_time_, int next_avai_time_, int type_,
@@ -130,14 +164,11 @@ struct Packet {
     if (special_mask != -1 || done)
       return false;
     else {
-      // std::cerr << "[Check]: id=" << id << " type=" << type << " step=" <<
-      // step
-      //           << std::endl;
       return path.at(step) == SPECIAL_NODE_ID;
     }
   }
 
-  bool finish() const { return done; }
+  bool is_finish() const { return done; }
 
   int get_id() const { return id; }
 
@@ -147,9 +178,9 @@ struct Packet {
   int get_special_cost() const { return special_cost; }
   int get_next_node_id() const { return path.at(step); }
   int get_next_avai_time() const { return next_avai_time; }
-  int get_eft() const { return eft; }
-  int get_remain_time() const {
-    int rt = arrive_time + timeout - eft;
+  float get_eft() const { return eft; }
+  float get_remain_time() const {
+    float rt = arrive_time + timeout - eft;
     // /// TODO: try a try
     // if (rt <= 0)
     //   return INF / 2;
@@ -164,20 +195,23 @@ struct Packet {
 };
 
 struct PacketManager {
+  using WPid = std::pair<int, int>;
+  using GroupedPck = std::vector<RmHeap<WPid, SmallHeap<WPid>>>;
+
   std::unordered_map<int, std::shared_ptr<Packet>> packets;
+  GroupedPck g_pcks;
+  SmallHeap<std::pair<int, int>> buf_pcks;
   int finish_num;
   int c_switch;
   const std::vector<Cost<int>> &costs;
   Cost<int> special_costs_result;
-  using QueryEvents =
-      std::priority_queue<std::pair<int, int>, std::vector<std::pair<int, int>>,
-                          std::greater<std::pair<int, int>>>;
-  QueryEvents &query_events;
+  SmallHeap<std::pair<int, int>> &query_events;
 
   PacketManager(int c_switch_, const std::vector<Cost<int>> &costs_,
-                const Cost<int> &special_costs_, QueryEvents &query_events_)
-      : packets({}), finish_num(0), c_switch(c_switch_), costs(costs_),
-        query_events(query_events_) {
+                const Cost<int> &special_costs_,
+                SmallHeap<std::pair<int, int>> &query_events_)
+      : packets({}), g_pcks(NUM_OF_NODES), buf_pcks(), finish_num(0),
+        c_switch(c_switch_), costs(costs_), query_events(query_events_) {
     special_costs_result.resize(1 << NUM_OF_SPECIAL_TASK);
     for (int i = 0; i < (1 << NUM_OF_SPECIAL_TASK); i++) {
       int cost = 0;
@@ -190,23 +224,27 @@ struct PacketManager {
     }
   }
 
-  void add(std::shared_ptr<Packet> packet) {
-    packets.emplace(packet->id, packet);
+  void add(std::shared_ptr<Packet> pck) {
+    packets.emplace(pck->get_id(), pck);
+    buf_pcks.push({pck->get_next_avai_time(), pck->get_id()});
   }
 
   void exec(const std::vector<int> &packet_ids, int core_id,
             int next_avai_time) {
     auto exec_once = [&](int id) {
-      auto &packet_ptr = packets[id];
+      auto &pck_ptr = packets[id];
       // std::cerr << "[exec] id=" << id << std::endl;
-      packet_ptr->exec(core_id, next_avai_time);
-      if (packet_ptr->need_special_task()) {
-        // std::cerr << "[Insert]" << std::endl;
+      // remove from origin heap
+      pck_ptr->exec(core_id, next_avai_time);
+      if (pck_ptr->need_special_task()) {
         query_events.push({next_avai_time, id});
-      }
-      if (packet_ptr->finish()) {
-        packets.erase(id);
-        finish_num += 1;
+      } else {
+        if (pck_ptr->is_finish()) {
+          packets.erase(id);
+          finish_num += 1;
+        } else {
+          buf_pcks.push({pck_ptr->get_next_avai_time(), pck_ptr->get_id()});
+        }
       }
     };
 
@@ -219,13 +257,9 @@ struct PacketManager {
                     const std::vector<int> &packet_ids) const {
     int batch = packet_ids.size();
     int core_overhead = costs[node_id][batch - 1];
-    // std::cerr << "node_id=" << node_id << " batch-1=" << batch - 1 << "
-    // core_overhead=" << core_overhead << std::endl;
     int overhead = core_overhead;
     for (auto id : packet_ids) {
       const auto &ptr = packets.at(id);
-      // std::cerr << "prev_id=" << ptr->get_core_id() << " cur_id=" << core_id
-      //           << std::endl;
       if (ptr->get_core_id() != core_id) {
         overhead += c_switch;
         /// @Perf
@@ -238,105 +272,63 @@ struct PacketManager {
     return overhead;
   }
 
+  void load_pck_buffer(int cur_time) {
+    while (!buf_pcks.empty()) {
+      auto [ready_time, pid] = buf_pcks.top();
+      if (ready_time > cur_time)
+        break;
+      buf_pcks.pop();
+      auto pck_ptr = packets.at(pid);
+      g_pcks[pck_ptr->get_next_node_id()].push(
+          {pck_ptr->get_remain_time(), pid});
+    }
+  }
+
   bool can_exec(int cur_time) {
-    /// TODO: workaround
-    PERF_choose_to_exec += 1;
-    PERF_choose_to_exec_full += packets.size();
-    PERF_choose_to_exec_max =
-        std::max(PERF_choose_to_exec_max, (int64_t)packets.size());
-    for (auto &[_, ptr] : packets) {
-      if (ptr->can_exec(cur_time)) {
+    load_pck_buffer(cur_time);
+    for (int i = 0; i < NUM_OF_NODES; i++) {
+      if (false == g_pcks[i].empty())
         return true;
-      }
     }
     return false;
   }
 
   std::pair<int, std::vector<int>> choose_to_exec(int cur_time, int max_batch) {
     /// TODO: workaround
-    /// Strategy 1: EFT strategy
-    auto get_largest_eft = [&]() -> int {
-      int largest_eft = -1, best_id = -1;
-      for (auto &[id, ptr] : packets) {
-        if (ptr->can_exec(cur_time)) {
-          int eft = ptr->get_eft();
-          if (largest_eft == -1 || eft > largest_eft) {
-            largest_eft = eft;
-            best_id = id;
-          }
-        }
-      }
-      return best_id;
-    };
-
-    /// Strategy 2: remain time strategy
-    auto get_least_rt = [&]() -> std::pair<int, std::vector<int>> {
-      int least_rt = INF, best_id = -1, node_id = -1;
-      for (auto &[id, ptr] : packets) {
-        if (ptr->can_exec(cur_time)) {
-          int rt = ptr->get_remain_time();
-          if (rt < least_rt) {
-            least_rt = rt;
-            best_id = id;
-            node_id = ptr->get_next_node_id();
-          }
-        }
-      }
-      return {node_id, {best_id}};
-    };
-
     auto batched_naive = [&]() -> std::pair<int, std::vector<int>> {
-      std::vector<std::vector<std::shared_ptr<Packet>>> grouped_packets(
-          NUM_OF_NODES);
-      for (auto &[idx, ptr] : packets) {
-        if (false == ptr->can_exec(cur_time))
-          continue;
-        int node_id = ptr->get_next_node_id();
-        grouped_packets[node_id].push_back(ptr);
-      }
-
       // Choose a largest batch
       float least_avg_rt = INF;
-      int group_id = -1;
+      int gid = -1;
       for (int i = 0; i < NUM_OF_NODES; i++) {
-        int sz = grouped_packets[i].size();
-        int avg_rt = INF;
-        for (auto x : grouped_packets[i]) {
-          avg_rt = std::min(avg_rt, x->get_remain_time());
-        }
-        if (sz > 0) {
-          // std::cerr << "node_id=" << i << " avg_rt=" << avg_rt << " size=" <<
-          // sz
-          //           << std::endl;
-          if (avg_rt < least_avg_rt) {
-            least_avg_rt = avg_rt;
-            group_id = i;
-          }
+        if (g_pcks[i].empty())
+          continue;
+        auto [rt, _] = g_pcks[i].top();
+        if (rt < least_avg_rt) {
+          least_avg_rt = rt;
+          gid = i;
         }
       }
-      int max_batch = costs[group_id].size();
-      auto &tar_pcks = grouped_packets[group_id];
-      if ((int)tar_pcks.size() > max_batch) {
-        std::sort(tar_pcks.begin(), tar_pcks.end(), [&](auto lhs, auto rhs) {
-          return lhs->get_remain_time() < rhs->get_remain_time();
-        });
-        tar_pcks.resize(max_batch);
+      int max_batch = costs[gid].size();
+      auto &tar_pcks = g_pcks[gid];
+      std::vector<int> exec_ids;
+      for (int i = 0; i < max_batch; i++) {
+        if (tar_pcks.empty())
+          break;
+        auto [_, pid] = tar_pcks.top();
+        tar_pcks.pop();
+        exec_ids.emplace_back(pid);
       }
-      std::vector<int> tar_pcks_id(tar_pcks.size());
-      for (int i = 0; i < (int)tar_pcks.size(); i++) {
-        tar_pcks_id[i] = tar_pcks[i]->get_id();
-      }
-      return {group_id, tar_pcks_id};
+      return {gid, exec_ids};
     };
 
-    // int packet_id = get_largest_eft();
-    // return get_least_rt();
+    load_pck_buffer(cur_time);
     return batched_naive();
   }
 
-  void update_mask(int packet_id, int special_mask) {
-    auto &packet_ptr = packets[packet_id];
-    packet_ptr->update_mask(special_mask, special_costs_result[special_mask]);
+  void deal_query(int packet_id, int special_mask) {
+    auto &pck_ptr = packets.at(packet_id);
+    pck_ptr->update_mask(special_mask, special_costs_result[special_mask]);
+    buf_pcks.push({pck_ptr->get_next_avai_time(), pck_ptr->get_id()});
   }
 
   int get_finish_num() const { return finish_num; }
@@ -404,10 +396,11 @@ int main() {
     for (int node_id = 0; node_id < NUM_OF_NODES; node_id++) {
       auto &cost = costs[node_id];
       int batch = cost.size();
-      for (int batch_id = 0; batch_id < batch; batch_id++) {
-        avg_costs[node_id] += (float)cost[batch_id] / (batch_id + 1);
-      }
-      avg_costs[node_id] /= batch;
+      avg_costs[node_id] = (float)cost[0];
+      // for (int batch_id = 0; batch_id < batch; batch_id++) {
+      //   avg_costs[node_id] += (float)cost[batch_id] / (batch_id + 1);
+      // }
+      // avg_costs[node_id] /= batch;
       if (node_id == SPECIAL_NODE_ID) {
         avg_costs[node_id] +=
             std::accumulate(special_costs.begin(), special_costs.end(), 0.0) /
@@ -444,12 +437,9 @@ int main() {
     int num_event = 0;
 
     // Machine Runtime Info
-    std::priority_queue<int, std::vector<int>, std::greater<int>> recv_events,
-        exec_events, finish_events;
+    SmallHeap<int> recv_events, exec_events, finish_events;
     using QueryInfo = std::pair<int, int>;
-    std::priority_queue<QueryInfo, std::vector<QueryInfo>,
-                        std::greater<QueryInfo>>
-        query_events;
+    SmallHeap<QueryInfo> query_events;
     CoreManager core_manager(num_cores, costs);
     PacketManager packet_manager(c_switch, costs, special_costs, query_events);
     RecvManager recv_manager(c_r);
@@ -574,7 +564,7 @@ int main() {
       int bitmap;
       std::cin >> bitmap;
 
-      packet_manager.update_mask(packet_id, bitmap);
+      packet_manager.deal_query(packet_id, bitmap);
       return false;
     };
 
@@ -626,7 +616,8 @@ int main() {
     //           << " num_cost_max:" << PERF_choose_to_exec_max
     //           << " num_avg_batch:" << 1.0 * PERF_batch_full / num_exec
     //           << " switch_time:" << PERF_batch_full * 20
-    //           << " switch_pct:" << (PERF_batch_full * 20.0) / ((float)last_time * num_cores)
+    //           << " switch_pct:" << (PERF_batch_full * 20.0) /
+    //           ((float)last_time * num_cores)
     //           << std::endl;
   };
 
