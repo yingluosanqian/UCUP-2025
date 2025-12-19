@@ -14,11 +14,9 @@ constexpr int NUM_OF_PACKET_TYPE = 7;
 constexpr int NUM_OF_NODES = 20;
 constexpr int NUM_OF_SPECIAL_TASK = 8;
 constexpr int SPECIAL_NODE_ID = 7;
-constexpr int VeryBigInt = (int)5e8;
-constexpr float DeadRT = 2e8f;
 constexpr int INF = (int)1e9;
 
-bool is_timeout(float rt) { return rt >= DeadRT; }
+bool is_timeout(float rt) { return rt < 0; }
 
 int64_t PERF_choose_to_exec = 0;
 int64_t PERF_choose_to_exec_full = 0;
@@ -122,7 +120,7 @@ struct Packet {
       : id(id_), core_id(-1), arrive_time(arrive_time_),
         next_avai_time(next_avai_time_), finish_time(-1), type(type_ - 1),
         timeout(timeout_), num_sp(num_sp_[type]), special_mask(-1),
-        special_cost(worst_sp_cost_), step(0), path(paths[type]),
+        special_cost(worst_sp_cost_ / 2), step(0), path(paths[type]),
         acc_cost(acc_costs_[type]), done(false) {
     eft = next_avai_time_ + acc_cost[0] + num_sp * special_cost;
   }
@@ -180,9 +178,6 @@ struct Packet {
   float get_eft() const { return eft; }
   float get_remain_time() const {
     float rt = arrive_time + timeout - eft;
-    if (rt < 0) {
-      return VeryBigInt - eft;
-    }
     return rt;
   }
   float get_priority() const { return -get_remain_time(); }
