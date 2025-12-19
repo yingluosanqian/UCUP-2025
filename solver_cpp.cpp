@@ -3,12 +3,6 @@
  */
 
 #include <bits/stdc++.h>
-#include <cassert>
-#include <functional>
-#include <memory>
-#include <queue>
-#include <utility>
-#include <vector>
 
 using Path = std::vector<int>;
 template <typename T> using Cost = std::vector<T>;
@@ -20,6 +14,7 @@ constexpr int NUM_OF_PACKET_TYPE = 7;
 constexpr int NUM_OF_NODES = 20;
 constexpr int NUM_OF_SPECIAL_TASK = 8;
 constexpr int SPECIAL_NODE_ID = 7;
+constexpr int VeryBigInt = (int)5e8;
 constexpr int INF = (int)1e9;
 
 int64_t PERF_choose_to_exec = 0;
@@ -182,8 +177,9 @@ struct Packet {
   float get_remain_time() const {
     float rt = arrive_time + timeout - eft;
     // /// TODO: try a try
-    // if (rt <= 0)
-    //   return INF / 2;
+    if (rt < 0) {
+      return VeryBigInt - eft;
+    }
     return rt;
   }
 
@@ -195,7 +191,7 @@ struct Packet {
 };
 
 struct PacketManager {
-  using WPid = std::pair<int, int>;
+  using WPid = std::pair<float, int>;
   using GroupedPck = std::vector<RmHeap<WPid, SmallHeap<WPid>>>;
 
   std::unordered_map<int, std::shared_ptr<Packet>> packets;
@@ -308,11 +304,14 @@ struct PacketManager {
           gid = i;
         }
       }
-      int max_batch = costs[gid].size();
+      const auto &cost = costs[gid];
+      int max_batch = cost.size();
       auto &tar_pcks = g_pcks[gid];
       std::vector<int> exec_ids;
       for (int i = 0; i < max_batch; i++) {
         if (tar_pcks.empty())
+          break;
+        if (least_avg_rt >= 0 && least_avg_rt - (cost[i] - cost[0]) < 0)
           break;
         auto [_, pid] = tar_pcks.top();
         tar_pcks.pop();
