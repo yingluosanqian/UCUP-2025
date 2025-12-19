@@ -109,6 +109,7 @@ struct Packet {
   int finish_time;
   int type;
   int timeout;
+  int num_sp = 0;
   int special_mask;
   int special_cost;
   int step;
@@ -119,34 +120,41 @@ struct Packet {
 
   Packet() = delete;
   Packet(int id_, int arrive_time_, int next_avai_time_, int type_,
-         int timeout_, const std::vector<Path> &paths,
+         int timeout_, const std::vector<int> &num_sp_, int worst_sp_cost_,
+         const std::vector<Path> &paths,
          const std::vector<Cost<float>> &acc_costs_)
       : id(id_), core_id(-1), arrive_time(arrive_time_),
         next_avai_time(next_avai_time_), finish_time(-1), type(type_ - 1),
-        timeout(timeout_), special_mask(-1), step(0), path(paths[type]),
+        timeout(timeout_), num_sp(num_sp_[type]), special_mask(-1),
+        special_cost(worst_sp_cost_), step(0), path(paths[type]),
         acc_cost(acc_costs_[type]), done(false) {
-    eft = next_avai_time_ + acc_cost[0];
+    eft = next_avai_time_ + acc_cost[0] + num_sp * special_cost;
   }
 
   static std::shared_ptr<Packet>
   Read(const std::vector<Path> &paths,
-       const std::vector<Cost<float>> &acc_costs_, int next_avai_time,
+       const std::vector<Cost<float>> &acc_costs_,
+       const std::vector<int> &num_sp_, int worst_sp_cost_, int next_avai_time,
        std::istream &in = std::cin) {
     int id, arrive_time, type, timeout;
     in >> id >> arrive_time >> type >> timeout;
     return std::make_shared<Packet>(id, arrive_time, next_avai_time, type,
-                                    timeout, paths, acc_costs_);
+                                    timeout, num_sp_, worst_sp_cost_, paths,
+                                    acc_costs_);
   }
 
   void exec(int core_id_, int next_avai_time_) {
     core_id = core_id_;
     next_avai_time = next_avai_time_;
+    if (path[step] == SPECIAL_NODE_ID) {
+      num_sp -= 1;
+    }
     step += 1;
     eft = next_avai_time;
     if (step == (int)path.size()) {
       done = true;
     } else {
-      eft += acc_cost[step];
+      eft += acc_cost[step] + num_sp * special_cost;
     }
   }
 
@@ -176,7 +184,6 @@ struct Packet {
   float get_eft() const { return eft; }
   float get_remain_time() const {
     float rt = arrive_time + timeout - eft;
-    // /// TODO: try a try
     if (rt < 0) {
       return VeryBigInt - eft;
     }
@@ -362,20 +369,25 @@ int main() {
   std::vector<Cost<float>> acc_costs(NUM_OF_PACKET_TYPE);
   Cost<int> special_costs(NUM_OF_SPECIAL_TASK);
   int num_cores, c_switch, c_r;
+  std::vector<int> num_sp(NUM_OF_NODES, 0);
+  int worst_sp_cost = 0;
 
   auto read_info = [&]() {
     // Packet Path
-    for (auto &path : paths) {
+    for (int type_id = 0; type_id < NUM_OF_PACKET_TYPE; type_id++) {
+      auto &path = paths[type_id];
       int len;
       std::cin >> len;
       path.resize(len);
       for (auto &node_id : path) {
         std::cin >> node_id;
         node_id--;
+        if (node_id == SPECIAL_NODE_ID)
+          num_sp[type_id]++;
       }
     }
 
-    // Computation Graph
+    // Costs
     for (int node_id = 0; node_id < NUM_OF_NODES; node_id++) {
       auto &cost = costs[node_id];
       int batch;
@@ -389,22 +401,13 @@ int main() {
     // Special Cost
     for (auto &cost : special_costs) {
       std::cin >> cost;
+      worst_sp_cost += cost;
     }
 
     // Avg Cost
     for (int node_id = 0; node_id < NUM_OF_NODES; node_id++) {
       auto &cost = costs[node_id];
-      int batch = cost.size();
-      avg_costs[node_id] = (float)cost[0];
-      // for (int batch_id = 0; batch_id < batch; batch_id++) {
-      //   avg_costs[node_id] += (float)cost[batch_id] / (batch_id + 1);
-      // }
-      // avg_costs[node_id] /= batch;
-      if (node_id == SPECIAL_NODE_ID) {
-        avg_costs[node_id] +=
-            std::accumulate(special_costs.begin(), special_costs.end(), 0.0) /
-            2;
-      }
+      avg_costs[node_id] = cost[0];
     }
 
     // Acc Cost
@@ -511,7 +514,8 @@ int main() {
       int p;
       std::cin >> p;
       for (int i = 0; i < p; i++) {
-        auto ptr = Packet::Read(paths, acc_costs, cur_time + c_r);
+        auto ptr = Packet::Read(paths, acc_costs, num_sp, worst_sp_cost,
+                                cur_time + c_r);
         packet_manager.add(ptr);
       }
       recv_manager.recv(cur_time);
