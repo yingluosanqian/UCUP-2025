@@ -3,8 +3,6 @@
  */
 
 #include <bits/stdc++.h>
-#include <memory>
-#include <vector>
 
 using Path = std::vector<int>;
 template <typename T> using Cost = std::vector<T>;
@@ -181,19 +179,19 @@ struct Packet {
   int get_special_cost() const { return special_cost; }
   int get_next_node_id() const { return path.at(step); }
   int get_next_avai_time() const { return next_avai_time; }
-  float get_remain_time(int cur_time) const {
+  float get_slack_time(int cur_time) const {
     int start = std::max(cur_time, next_avai_time);
     float num_cores = global_info.num_cores;
     float eft = start + acc_cost[step] + (float)num_sp * special_cost +
                 ((int)path.size() - step) * global_info.c_switch *
                     (num_cores - 1) / num_cores;
-    float rt = arrive_time + timeout - eft;
-    if (rt < 0) {
-      rt = VeryBig - eft;
+    float slack = arrive_time + timeout - eft;
+    if (slack < 0) {
+      slack = VeryBig - eft;
     }
-    return rt;
+    return slack;
   }
-  float get_priority(int cur_time) const { return -get_remain_time(cur_time); }
+  float get_priority(int cur_time) const { return -get_slack_time(cur_time); }
 
   bool can_exec(int cur_time) const {
     if (need_special_task())
@@ -202,76 +200,19 @@ struct Packet {
   }
 };
 using PckPtr = std::shared_ptr<Packet>;
+using WPtr = std::pair<float, PckPtr>;
 
 struct PacketManager {
-  using WPtr = std::pair<float, PckPtr>;
-
-  // std::unordered_map<int, PckPtr> packets;
+private:
   std::vector<std::vector<PckPtr>> g_pcks;
   SmallHeap<std::pair<int, PckPtr>> buf_pcks;
-  int finish_num;
-  int c_switch;
-  const std::vector<Cost<int>> &costs;
-  Cost<int> special_costs_result;
-  SmallHeap<std::pair<int, PckPtr>> &query_events;
 
-  PacketManager(int c_switch_, const std::vector<Cost<int>> &costs_,
-                const Cost<int> &special_costs_,
-                SmallHeap<std::pair<int, PckPtr>> &query_events_)
-      : g_pcks(NUM_OF_NODES), buf_pcks(), finish_num(0), c_switch(c_switch_),
-        costs(costs_), query_events(query_events_) {
-    special_costs_result.resize(1 << NUM_OF_SPECIAL_TASK);
-    for (int i = 0; i < (1 << NUM_OF_SPECIAL_TASK); i++) {
-      int cost = 0;
-      for (int j = 0; j < NUM_OF_SPECIAL_TASK; j++) {
-        if (i >> j & 1) {
-          cost += special_costs_[j];
-        }
-      }
-      special_costs_result[i] = cost;
-    }
-  }
+public:
+  PacketManager() : g_pcks(NUM_OF_NODES), buf_pcks() {}
 
-  void add(PckPtr pck) { buf_pcks.push({pck->get_next_avai_time(), pck}); }
+  std::vector<std::vector<PckPtr>> &get_g_pcks() { return g_pcks; }
 
-  void exec(const std::vector<PckPtr> &ptrs, int core_id, int next_avai_time) {
-    auto exec_once = [&](PckPtr ptr) {
-      // std::cerr << "[exec] id=" << id << std::endl;
-      // remove from origin heap
-      ptr->exec(core_id, next_avai_time);
-      if (ptr->need_special_task()) {
-        query_events.push({next_avai_time, ptr});
-      } else {
-        if (ptr->is_finish()) {
-          finish_num += 1;
-        } else {
-          buf_pcks.push({ptr->get_next_avai_time(), ptr});
-        }
-      }
-    };
-
-    for (auto ptr : ptrs) {
-      exec_once(ptr);
-    }
-  }
-
-  int eval_overhead(int core_id, int node_id,
-                    const std::vector<PckPtr> &ptrs) const {
-    int batch = ptrs.size();
-    int core_overhead = costs[node_id][batch - 1];
-    int overhead = core_overhead;
-    for (auto ptr : ptrs) {
-      if (ptr->get_core_id() != core_id) {
-        overhead += c_switch;
-        /// @Perf
-        PERF_switch_all += 1;
-      }
-      if (node_id == SPECIAL_NODE_ID) {
-        overhead += ptr->get_special_cost();
-      }
-    }
-    return overhead;
-  }
+  void add(PckPtr ptr) { buf_pcks.push({ptr->get_next_avai_time(), ptr}); }
 
   void load_pck_buffer(int cur_time) {
     while (!buf_pcks.empty()) {
@@ -291,17 +232,49 @@ struct PacketManager {
     }
     return false;
   }
+};
+
+struct Scheduler {
+  PacketManager pck_manager;
+  int finish_num;
+  int c_switch;
+  const std::vector<Cost<int>> &costs;
+  Cost<int> special_costs_result;
+  SmallHeap<std::pair<int, PckPtr>> &query_events;
+
+  Scheduler(int c_switch_, const std::vector<Cost<int>> &costs_,
+            const Cost<int> &special_costs_,
+            SmallHeap<std::pair<int, PckPtr>> &query_events_)
+      : pck_manager(), finish_num(0), c_switch(c_switch_), costs(costs_),
+        query_events(query_events_) {
+    special_costs_result.resize(1 << NUM_OF_SPECIAL_TASK);
+    for (int i = 0; i < (1 << NUM_OF_SPECIAL_TASK); i++) {
+      int cost = 0;
+      for (int j = 0; j < NUM_OF_SPECIAL_TASK; j++) {
+        if (i >> j & 1) {
+          cost += special_costs_[j];
+        }
+      }
+      special_costs_result[i] = cost;
+    }
+  }
+
+  void add(PckPtr pck) { pck_manager.add(pck); }
+
+  bool can_exec(int cur_time) { return pck_manager.can_exec(cur_time); }
 
   std::pair<int, std::vector<PckPtr>> choose_to_exec(int cur_time,
                                                      int second_time) {
     float next_core_time = std::max(second_time, cur_time);
+    bool single = false;
+    auto &g_pcks = pck_manager.get_g_pcks();
 
     auto sort_pcks = [&]() {
       for (auto &ptrs : g_pcks)
         std::sort(ptrs.begin(), ptrs.end(),
                   [&](const auto &lhs, const auto &rhs) {
-                    return lhs->get_remain_time(cur_time) <
-                           rhs->get_remain_time(cur_time);
+                    return lhs->get_slack_time(cur_time) <
+                           rhs->get_slack_time(cur_time);
                   });
     };
 
@@ -345,12 +318,12 @@ struct PacketManager {
             auto ptr = poped[other_nid][i];
 
             if (other_nid == this_nid && i < batch) {
-              float rt = ptr->get_remain_time(cur_time);
+              float rt = ptr->get_slack_time(cur_time);
               float ex_cost = basic_cost - this_cost_0;
               if (is_timeout(rt - ex_cost))
                 num_tle += 1;
             } else {
-              float rt = ptr->get_remain_time(
+              float rt = ptr->get_slack_time(
                   std::min(cur_time + basic_cost, next_core_time));
               if (is_timeout(rt))
                 num_tle += 1;
@@ -360,8 +333,12 @@ struct PacketManager {
         };
 
         int num_tle = 0;
-        for (int nid = 0; nid < NUM_OF_NODES; nid++) {
-          num_tle += compute_this_node(nid);
+        if (single) {
+          num_tle += compute_this_node(this_nid);
+        } else {
+          for (int nid = 0; nid < NUM_OF_NODES; nid++) {
+            num_tle += compute_this_node(nid);
+          }
         }
         float score = -num_tle;
         return score;
@@ -371,10 +348,33 @@ struct PacketManager {
         dump(nid);
       }
 
+      int pre_best_nid = -1;
+      float pre_best_prio;
+      if (single) {
+        for (int nid = 0; nid < NUM_OF_NODES; nid++) {
+          if (poped[nid].empty())
+            continue;
+          float mx_prio = INF;
+          for (const auto &ptr : poped[nid]) {
+            if (mx_prio >= INF - 1 || ptr->get_priority(cur_time) > mx_prio) {
+              mx_prio = ptr->get_priority(cur_time);
+            }
+          }
+          if (pre_best_nid == -1 || mx_prio > pre_best_prio) {
+            pre_best_nid = nid;
+            pre_best_prio = mx_prio;
+          }
+        }
+      }
+
       // Choose max score
       int best_nid = -1, best_batch = -1;
       float best_score = 0, best_prio;
       for (int nid = 0; nid < NUM_OF_NODES; nid++) {
+        if (single) {
+          if (nid != pre_best_nid)
+            continue;
+        }
         int num_poped = poped[nid].size();
         float prio = num_poped > 0 ? poped[nid][0]->get_priority(cur_time) : 0;
         for (int batch = 1; batch <= num_poped; batch++) {
@@ -400,13 +400,50 @@ struct PacketManager {
     };
 
     sort_pcks();
-    load_pck_buffer(cur_time);
+    pck_manager.load_pck_buffer(cur_time);
     return batched_naive();
+  }
+
+  void exec(const std::vector<PckPtr> &ptrs, int core_id, int next_avai_time) {
+    auto exec_once = [&](PckPtr ptr) {
+      ptr->exec(core_id, next_avai_time);
+      if (ptr->need_special_task()) {
+        query_events.push({next_avai_time, ptr});
+      } else {
+        if (ptr->is_finish()) {
+          finish_num += 1;
+        } else {
+          pck_manager.add(ptr);
+        }
+      }
+    };
+
+    for (auto ptr : ptrs) {
+      exec_once(ptr);
+    }
+  }
+
+  int eval_overhead(int core_id, int node_id,
+                    const std::vector<PckPtr> &ptrs) const {
+    int batch = ptrs.size();
+    int core_overhead = costs[node_id][batch - 1];
+    int overhead = core_overhead;
+    for (auto ptr : ptrs) {
+      if (ptr->get_core_id() != core_id) {
+        overhead += c_switch;
+        /// @Perf
+        PERF_switch_all += 1;
+      }
+      if (node_id == SPECIAL_NODE_ID) {
+        overhead += ptr->get_special_cost();
+      }
+    }
+    return overhead;
   }
 
   void deal_query(PckPtr ptr, int special_mask) {
     ptr->update_mask(special_mask, special_costs_result[special_mask]);
-    buf_pcks.push({ptr->get_next_avai_time(), ptr});
+    pck_manager.add(ptr);
   }
 
   int get_finish_num() const { return finish_num; }
@@ -517,7 +554,7 @@ int main() {
     SmallHeap<int> recv_events, exec_events, finish_events;
     SmallHeap<std::pair<int, PckPtr>> query_events;
     CoreManager core_manager(num_cores);
-    PacketManager packet_manager(c_switch, costs, special_costs, query_events);
+    Scheduler scheduler(c_switch, costs, special_costs, query_events);
     RecvManager recv_manager(c_r);
 
     auto initialize_events = [&]() {
@@ -539,7 +576,7 @@ int main() {
       finish_et = std::max(finish_et, last_time + 1);
 
       // Try Finish
-      if (packet_manager.get_finish_num() == num_packets) {
+      if (scheduler.get_finish_num() == num_packets) {
         return {ACTION::Finish, finish_et};
       }
 
@@ -567,7 +604,7 @@ int main() {
         // pop this event
         exec_events.pop();
 
-        if (packet_manager.can_exec(exec_et)) {
+        if (scheduler.can_exec(exec_et)) {
           return {ACTION::Exec, exec_et};
         }
         if (recv_et != INF) {
@@ -590,7 +627,7 @@ int main() {
       for (int i = 0; i < p; i++) {
         auto ptr = Packet::Read(paths, acc_costs, gloal_info, num_sp,
                                 worst_sp_cost, cur_time + c_r);
-        packet_manager.add(ptr);
+        scheduler.add(ptr);
       }
       recv_manager.recv(cur_time);
       // err_s << "success, next_avai: " << last_recv_time << std::endl;
@@ -602,7 +639,7 @@ int main() {
       /// TODO: workaround
       auto [core_id, second_time] = core_manager.choose_to_exec(cur_time);
       auto [node_id, exec_ptrs] =
-          packet_manager.choose_to_exec(cur_time, second_time);
+          scheduler.choose_to_exec(cur_time, second_time);
       int batch = exec_ptrs.size();
 
       PERF_batch_full += batch;
@@ -617,9 +654,9 @@ int main() {
       // std::cerr << std::endl;
       out_s << std::endl;
 
-      int overhead = packet_manager.eval_overhead(core_id, node_id, exec_ptrs);
+      int overhead = scheduler.eval_overhead(core_id, node_id, exec_ptrs);
       int next_avai_time = cur_time + overhead;
-      packet_manager.exec(exec_ptrs, core_id, next_avai_time);
+      scheduler.exec(exec_ptrs, core_id, next_avai_time);
       core_manager.exec(core_id, next_avai_time);
 
       // update events
@@ -641,7 +678,7 @@ int main() {
       int bitmap;
       std::cin >> bitmap;
 
-      packet_manager.deal_query(ptr, bitmap);
+      scheduler.deal_query(ptr, bitmap);
       return false;
     };
 
