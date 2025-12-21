@@ -3,7 +3,6 @@
  */
 
 #include <bits/stdc++.h>
-#include <vector>
 
 template <typename T> using Vec = std::vector<T>;
 using Path = std::vector<int>;
@@ -12,6 +11,18 @@ template <typename T> using Cost = Vec<T>;
 template <typename T> using BigHeap = std::priority_queue<T>;
 template <typename T>
 using SmallHeap = std::priority_queue<T, Vec<T>, std::greater<T>>;
+
+float perf_recv_count = 0;
+float perf_exec_count = 0;
+float perf_exec_batch = 0;
+float perf_exec_max_batch = 0;
+float perf_num_switch = 0;
+float perf_num_switch_rate = 0;
+float perf_cid_hit = 0;
+float perf_min_slack_avg = 0;
+float perf_fail_max_batch = 0;
+float perf_avg_avail_cores = 0;
+float perf_core_delay_time = 0;
 
 constexpr int NUM_OF_PACKET_TYPE = 7;
 constexpr int NUM_OF_NODES = 20;
@@ -25,32 +36,9 @@ bool is_timeout(float rt) { return rt < 0 || rt > TimeOutLine; }
 
 enum ACTION : int { Exec = 0, Recv = 1, Query = 2, Finish = 3, SKIP = 4 };
 
-template <typename T, typename Heap> struct RmHeap {
-  Heap a, b;
-  void push(T t) { a.emplace(t); }
-  void erase(T t) { b.emplace(t); }
-  T top() {
-    while (!b.empty() && a.top() == b.top()) {
-      a.pop();
-      b.pop();
-    }
-    return a.top();
-  }
-  void pop() {
-    while (!b.empty() && a.top() == b.top()) {
-      a.pop();
-      b.pop();
-    }
-    a.pop();
-  }
-  bool empty() {
-    while (!b.empty() && a.top() == b.top()) {
-      a.pop();
-      b.pop();
-    }
-    return a.empty();
-  }
-};
+float rel_diff(float a, float b) {
+  return fabs(a - b) / std::max(fabs(a), fabs(b));
+}
 
 // Core & Core Manager
 struct Core {
@@ -79,9 +67,12 @@ struct CoreManager {
   std::pair<Vec<int>, int> list_cores(int cur_time) {
     Vec<int> free_cores;
     int est = INF;
+    int delay_time = 0;
     for (int i = 0; i < num_cores; i++) {
       if (cores[i].earlist_free_time <= cur_time) {
         free_cores.emplace_back(i);
+        delay_time =
+            std::max(delay_time, cur_time - cores[i].earlist_free_time);
       } else {
         est = std::min(est, cores[i].earlist_free_time);
       }
@@ -89,6 +80,7 @@ struct CoreManager {
     if (free_cores.size() > 1) {
       est = cur_time;
     }
+    perf_core_delay_time += delay_time;
     return {free_cores, est};
   }
 
@@ -174,17 +166,20 @@ struct Packet {
   int get_id() const { return id; }
 
   int get_core_id() const { return core_id; }
-
+  int get_timeout() const { return timeout; }
   int get_special_mask() const { return special_mask; }
   int get_special_cost() const { return special_cost; }
   int get_next_node_id() const { return path.at(step); }
   int get_next_avai_time() const { return next_avai_time; }
-  float get_slack_time(int cur_time) const {
+  float get_eft(int cur_time) const {
     int start = std::max(cur_time, next_avai_time);
-    // float num_cores = global_info.num_cores;
     float eft = start + acc_cost[step] + (float)num_sp * special_cost;
     // ((int)path.size() - step) * global_info.c_switch * (num_cores - 1) /
     // num_cores;
+    return eft;
+  }
+  float get_slack_time(int cur_time) const {
+    float eft = get_eft(cur_time);
     float slack = arrive_time + timeout - eft;
     if (slack < 0) {
       slack = VeryBig - eft;
@@ -267,40 +262,114 @@ struct Scheduler {
 
   std::tuple<int, int, std::vector<PckPtr>>
   choose_to_exec(int cur_time, Vec<int> cores, int second_time) {
+    perf_avg_avail_cores += cores.size();
     // int unexec_delay = std::max(second_time, cur_time + 1) - cur_time;
     auto &g_pcks = pck_manager.get_g_pcks();
 
     auto select_nid = [&]() {
-      for (auto &ptrs : g_pcks)
-        std::sort(ptrs.begin(), ptrs.end(),
-                  [&](const auto &lhs, const auto &rhs) {
-                    return lhs->get_slack_time(cur_time) <
-                           rhs->get_slack_time(cur_time);
-                  });
-
       /// Workaround
       // std::vector<std::tuple<int, int>> res; // <slack, nid>
       int best_nid = -1;
+      int best_cid = -1;
+      int max_batch = -INF;
       float least_slack;
       for (int i = 0; i < NUM_OF_NODES; i++) {
         if (g_pcks[i].empty())
           continue;
-        float slack = g_pcks[i][0]->get_slack_time(cur_time);
-        if (best_nid == -1 || slack < least_slack) {
-          best_nid = i;
-          least_slack = slack;
+        const auto &ptrs = g_pcks[i];
+        float slack = INF;
+        int cid = -1;
+        for (const auto &ptr : ptrs) {
+          float slack_i = ptr->get_slack_time(cur_time);
+          if (slack_i < slack) {
+            cid = ptr->get_core_id();
+            slack = slack_i;
+          }
         }
-        // else if (fabs((slack - least_slack) / slack) <= 0.1 &&
-        //            graph[i][best_nid] > graph[best_nid][i]) {
-        //   best_nid = i;
-        //   least_slack = slack;
-        // }
+
+        if (best_nid == -1) {
+          best_nid = i;
+          best_cid = cid;
+          least_slack = slack;
+          max_batch = ptrs.size();
+        } else {
+          if (slack < least_slack) {
+            best_nid = i;
+            best_cid = cid;
+            least_slack = slack;
+            max_batch = ptrs.size();
+          } else {
+            float door_rate = 0.05;
+            if ((rel_diff(slack, least_slack) < door_rate)) {
+              if ((rel_diff(slack, least_slack) < door_rate) &&
+                  max_batch < ptrs.size()) {
+                best_nid = i;
+                best_cid = cid;
+                least_slack = slack;
+                max_batch = ptrs.size();
+              } else if (graph[i][best_nid] > graph[best_nid][i]) {
+                best_nid = i;
+                best_cid = cid;
+                least_slack = slack;
+                max_batch = ptrs.size();
+              }
+            }
+          }
+        }
         // std::cerr << "> nid=" << i << " slack=" << slack << std::endl;
       }
       // std::cerr << ">>> best_nid=" << best_nid << " best_slack=" <<
       // least_slack
       //           << std::endl;
-      return best_nid;
+      bool is_cid_in_list = false;
+      for (auto cid : cores) {
+        if (best_cid == cid)
+          is_cid_in_list = true;
+      }
+      if (false == is_cid_in_list) {
+        // best_cid = cores[0];
+        best_cid = -1;
+      } else {
+        perf_cid_hit += 1;
+      }
+      if (!is_timeout(least_slack))
+        perf_min_slack_avg += least_slack;
+      std::sort(g_pcks[best_nid].begin(), g_pcks[best_nid].end(),
+                [&](const auto &lhs, const auto &rhs) {
+                  // Slack
+                  auto lhs_slack = lhs->get_slack_time(cur_time);
+                  auto rhs_slack = rhs->get_slack_time(cur_time);
+                  // auto min_slack = std::min(lhs_slack, rhs_slack);
+                  // if (rel_diff(least_slack, min_slack) <=
+                  //     0. || min_slack <= 2000)
+                  if (lhs_slack != rhs_slack)
+                    return lhs_slack < rhs_slack;
+                  // Core Id
+                  if (is_cid_in_list) {
+                    auto lhs_core_id = lhs->get_core_id();
+                    auto rhs_core_id = rhs->get_core_id();
+                    if (lhs_core_id != rhs_core_id) {
+                      if (lhs_core_id == best_cid)
+                        return true;
+                      if (rhs_core_id == best_cid)
+                        return false;
+                      return lhs_core_id < rhs_core_id;
+                    }
+                  }
+                  // Timeout
+                  auto lhs_timeout = lhs->get_timeout();
+                  auto rhs_timeout = rhs->get_timeout();
+                  if (lhs_timeout != rhs_timeout)
+                    return lhs_timeout < rhs_timeout;
+                  // EFT
+                  auto lhs_eft = lhs->get_eft(cur_time);
+                  auto rhs_eft = rhs->get_eft(cur_time);
+                  if (lhs_eft != rhs_eft)
+                    return lhs_eft > rhs_eft;
+                  // Event Id
+                  return lhs->get_id() < rhs->get_id();
+                });
+      return std::make_pair(best_nid, best_cid);
     };
 
     auto select_batch = [&](int nid) {
@@ -308,9 +377,15 @@ struct Scheduler {
       auto &ptrs = g_pcks[nid];
       auto &cost = costs[nid];
       int max_batch = std::min(cost.size(), ptrs.size());
+      float slack_0_origin = ptrs[0]->get_slack_time(cur_time);
+      /// FIX:
+      if (max_batch >= 4) {
+        return max_batch;
+      } else {
+        perf_fail_max_batch += 1;
+      }
 
       std::vector<std::tuple<float, float, int>> res; // min_slack / eff / batch
-      float slack_0_origin = ptrs[0]->get_slack_time(cur_time);
       for (int batch = 1; batch <= max_batch; batch++) {
         // Slack
         float slack;
@@ -356,7 +431,7 @@ struct Scheduler {
       for (auto [slack, eff, batch] : res) {
         if (slack < 0)
           continue;
-        if ((best_slack - slack) / best_slack <= 0.05) {
+        if ((best_slack - slack) / best_slack <= 0.2) {
           if (eff > best_eff) {
             best_eff = eff;
             best_batch = batch;
@@ -386,14 +461,18 @@ struct Scheduler {
 
     auto batched_naive = [&]() {
       pck_manager.load_pck_buffer(cur_time);
-      int nid = select_nid();
+      auto [nid, cid] = select_nid();
       int batch_size = select_batch(nid);
       std::vector<PckPtr> exec_ptrs(g_pcks[nid].begin(),
                                     g_pcks[nid].begin() + batch_size);
       g_pcks[nid] = std::vector<PckPtr>(g_pcks[nid].begin() + batch_size,
                                         g_pcks[nid].end());
-      auto core = select_core(exec_ptrs);
-      return std::tuple(core, nid, exec_ptrs);
+      if (cid == -1)
+        cid = select_core(exec_ptrs);
+      perf_exec_count += 1;
+      perf_exec_batch += exec_ptrs.size();
+      perf_exec_max_batch += exec_ptrs.size() + g_pcks[nid].size();
+      return std::tuple(cid, nid, exec_ptrs);
     };
     return batched_naive();
   }
@@ -422,14 +501,19 @@ struct Scheduler {
     int batch = ptrs.size();
     int core_overhead = costs[node_id][batch - 1];
     int overhead = core_overhead;
+
+    int num_switch = 0;
     for (auto ptr : ptrs) {
       if (ptr->get_core_id() != core_id) {
-        overhead += c_switch;
+        num_switch += 1;
       }
       if (node_id == SPECIAL_NODE_ID) {
         overhead += ptr->get_special_cost();
       }
     }
+    overhead += num_switch * c_switch;
+    perf_num_switch += num_switch;
+    perf_num_switch_rate += (float)num_switch / ptrs.size();
     return overhead;
   }
 
@@ -548,10 +632,6 @@ int main() {
     int num_packets = 0;
     std::cin >> num_packets;
 
-    // Perf Counter
-    int num_exec = 0;
-    int num_event = 0;
-
     // Machine Runtime Info
     SmallHeap<int> recv_events, exec_events, finish_events;
     SmallHeap<std::pair<int, PckPtr>> query_events;
@@ -571,25 +651,17 @@ int main() {
       int exec_et = exec_events.empty() ? INF : exec_events.top();
       auto [query_et, _] = query_events.empty() ? std::make_pair(INF, nullptr)
                                                 : query_events.top();
-      int finish_et = finish_events.empty() ? INF : finish_events.top();
-      recv_et = std::max(recv_et, last_time + 1);
-      exec_et = std::max(exec_et, last_time + 1);
-      query_et = std::max(query_et, last_time + 1);
-      finish_et = std::max(finish_et, last_time + 1);
+      recv_et = std::max(recv_et, last_time);
+      exec_et = std::max(exec_et, last_time);
+      query_et = std::max(query_et, last_time);
 
       // Try Finish
       if (scheduler.get_finish_num() == num_packets) {
-        return {ACTION::Finish, finish_et};
-      }
-
-      // Try query
-      if (query_et <= recv_et && query_et <= exec_et) {
-        if (query_et != INF)
-          return {ACTION::Query, query_et};
+        return {ACTION::Finish, last_time};
       }
 
       // Try recv
-      if (recv_et <= exec_et) {
+      if (recv_et <= exec_et && recv_et <= query_et) {
         if (recv_et != INF) {
           // pop this event
           recv_events.pop();
@@ -600,21 +672,29 @@ int main() {
         }
       }
 
-      // Try exec
-      if (exec_et != INF) {
-        // assert(core_manager.has_empty_core(exec_et));
-        // pop this event
-        exec_events.pop();
+      // Try query
+      if (query_et <= exec_et) {
+        if (query_et != INF)
+          return {ACTION::Query, query_et};
+      }
 
-        if (scheduler.can_exec(exec_et)) {
-          return {ACTION::Exec, exec_et};
-        }
-        if (recv_et != INF) {
-          exec_events.push(recv_et + c_r);
-        } else {
-          int next_avai_time = recv_manager.get_next_avai_time();
-          recv_events.push(next_avai_time);
-          exec_events.push(next_avai_time + 1);
+      // Try exec
+      if (exec_et < query_et) {
+        if (exec_et != INF) {
+          // assert(core_manager.has_empty_core(exec_et));
+          // pop this event
+          exec_events.pop();
+
+          if (scheduler.can_exec(exec_et)) {
+            return {ACTION::Exec, exec_et};
+          }
+          if (recv_et != INF) {
+            exec_events.push(recv_et + c_r);
+          } else {
+            int next_avai_time = recv_manager.get_next_avai_time();
+            recv_events.push(next_avai_time);
+            exec_events.push(next_avai_time);
+          }
         }
       }
       return {ACTION::SKIP, last_time};
@@ -690,12 +770,11 @@ int main() {
 
     // dispatch
     auto dispatch = [&](ACTION action, int cur_time) -> bool {
-      num_event += 1;
       if (action == ACTION::Recv) {
+        perf_recv_count += 1;
         // std::cerr << "cur_time=" << cur_time << " Recv" << std::endl;
         return do_recv(cur_time);
       } else if (action == ACTION::Exec) {
-        num_exec += 1;
         // std::cerr << "cur_time=" << cur_time << " Exec" << std::endl;
         return do_exec(cur_time);
       } else if (action == ACTION::Query) {
@@ -713,7 +792,7 @@ int main() {
 
     // Initialize
     initialize_events();
-    int last_time = 0;
+    int last_time = 1;
     while (true) {
       auto [action, cur_time] = choose_cur_action(last_time);
       auto done = dispatch(action, cur_time);
@@ -731,8 +810,41 @@ int main() {
 
     // Solve Subtask
     for (int i = 0; i < 5; i++) {
+      perf_exec_count = 0;
+      perf_exec_batch = 0;
+      perf_exec_max_batch = 0;
+      perf_num_switch = 0;
+      perf_num_switch_rate = 0;
+      perf_cid_hit = 0;
+      perf_min_slack_avg = 0;
+      perf_fail_max_batch = 0;
+      perf_avg_avail_cores = 0;
+      perf_recv_count = 0;
+      perf_core_delay_time = 0;
+
       solve_subtask();
-      // std::cerr << "Subtask " << i << std::endl;
+      std::cerr << "Subtask " << i << std::endl;
+      std::cerr << "perf_recv_count=" << perf_recv_count << std::endl;
+      std::cerr << "exec_count=" << perf_exec_count << std::endl;
+      std::cerr << "avg_batch=" << perf_exec_batch / perf_exec_count
+                << std::endl;
+      std::cerr << "all_batch=" << perf_exec_max_batch / perf_exec_count
+                << std::endl;
+      std::cerr << "avg_switch=" << perf_num_switch / perf_exec_count
+                << std::endl;
+      std::cerr << "avg_switch_rate=" << perf_num_switch_rate / perf_exec_count
+                << std::endl;
+      std::cerr << "avg_cid_hit=" << perf_cid_hit / perf_exec_count
+                << std::endl;
+      std::cerr << "avg_min_salck=" << perf_min_slack_avg / perf_exec_count
+                << std::endl;
+      std::cerr << "fail_max_batch_rate="
+                << perf_fail_max_batch / perf_exec_count << std::endl;
+      std::cerr << "perf_avg_avail_cores="
+                << perf_avg_avail_cores / perf_exec_count << std::endl;
+      std::cerr << "perf_avg_core_delay_time="
+                << perf_core_delay_time / perf_exec_count << std::endl;
+      std::cerr << std::endl;
     }
   };
 
