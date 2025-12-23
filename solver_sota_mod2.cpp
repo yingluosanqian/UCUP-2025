@@ -6,6 +6,7 @@
 #include <array>
 #include <bits/stdc++.h>
 #include <cassert>
+#include <iostream>
 #include <ostream>
 #include <unordered_map>
 #include <vector>
@@ -74,12 +75,9 @@ struct CoreManager {
   std::pair<Vec<int>, int> list_cores(int cur_time) {
     Vec<int> free_cores;
     int est = INF;
-    int delay_time = 0;
     for (int i = 0; i < num_cores; i++) {
       if (cores[i].earlist_free_time <= cur_time) {
         free_cores.emplace_back(i);
-        delay_time =
-            std::max(delay_time, cur_time - cores[i].earlist_free_time);
       } else {
         est = std::min(est, cores[i].earlist_free_time);
       }
@@ -87,7 +85,6 @@ struct CoreManager {
     if (free_cores.size() > 1) {
       est = cur_time;
     }
-    perf_core_delay_time += delay_time;
     return {free_cores, est};
   }
 
@@ -326,13 +323,16 @@ struct Scheduler {
       for (int nid = 0; nid < NUM_OF_NODES; nid++) {
         if (g_pcks[nid].empty())
           continue;
-        // if (min_slack >= 5000 || rel_diff(slack_info[nid], min_slack) <= 0.05) {
+        // if (min_slack >= 5000 || rel_diff(slack_info[nid], min_slack) <=
+        // 0.05) {
         if (rel_diff(slack_info[nid], min_slack) <= 0.05) {
           if (core_info[nid].second > core_info[best_nid].second) {
             best_nid = nid;
           }
         }
       }
+      if (!is_timeout(min_slack))
+        perf_min_slack_avg += min_slack;
       std::sort(g_pcks[best_nid].begin(), g_pcks[best_nid].end(),
                 [&](const auto &lhs, const auto &rhs) {
                   // Slack
@@ -385,17 +385,18 @@ struct Scheduler {
       /// FIX:
       float tot = tot_active();
       // float num_avai_cores = std::max(1, (int)cores.size() - 1);
-      float num_avai_cores = 1;
+      float num_avai_cores = std::max(1, (int)cores.size());
+      // float num_avai_cores = 1;
       int batch_ub = std::max(1, (int)std::ceil(tot / num_avai_cores));
       batch_ub = std::max(1, batch_ub);
       batch_ub = std::min(max_batch, batch_ub);
 
       // Update tol
-      // if (perf_core_delay_time / perf_exec_count >= 1) {
-      //   select_batch_diff_tol /= 1.5;
-      // } else {
-      //   select_batch_diff_tol += 0.001;
-      // }
+      if (perf_core_delay_time / perf_exec_count >= 1) {
+        select_batch_diff_tol /= 1.5;
+      } else {
+        select_batch_diff_tol += 0.01;
+      }
       select_batch_diff_tol = 0;
 
       for (int batch = 1; batch <= batch_ub; batch++) {
@@ -707,6 +708,11 @@ int main() {
         }
         out_s << std::endl;
 
+        float delay_time =
+            cur_time - core_manager.cores[core_id].earlist_free_time;
+        // std::cerr << "delay=" << delay_time << std::endl;
+        perf_core_delay_time += delay_time;
+
         int overhead = scheduler.eval_overhead(core_id, node_id, exec_ptrs);
         int next_avai_time = cur_time + overhead;
         scheduler.exec(exec_ptrs, core_id, next_avai_time);
@@ -739,6 +745,7 @@ int main() {
       if (do_finish(cur_time))
         break;
     }
+    return cur_time;
   };
 
   // Solve
@@ -760,7 +767,7 @@ int main() {
       perf_recv_count = 0;
       perf_core_delay_time = 0;
 
-      solve_subtask();
+      float finish_time = solve_subtask();
       std::cerr << "Subtask " << i << std::endl;
       std::cerr << "perf_recv_count=" << perf_recv_count << std::endl;
       std::cerr << "exec_count=" << perf_exec_count << std::endl;
@@ -771,8 +778,6 @@ int main() {
       std::cerr << "all_switch=" << perf_num_switch << std::endl;
       std::cerr << "avg_switch_rate=" << perf_num_switch_rate / perf_exec_count
                 << std::endl;
-      std::cerr << "avg_cid_hit=" << perf_cid_hit / perf_exec_count
-                << std::endl;
       std::cerr << "avg_min_salck=" << perf_min_slack_avg / perf_exec_count
                 << std::endl;
       std::cerr << "fail_max_batch_rate="
@@ -781,6 +786,7 @@ int main() {
                 << perf_avg_avail_cores / perf_exec_count << std::endl;
       std::cerr << "perf_avg_core_delay_time="
                 << perf_core_delay_time / perf_exec_count << std::endl;
+      std::cerr << "finish time=" << finish_time << std::endl;
       std::cerr << std::endl;
     }
   };

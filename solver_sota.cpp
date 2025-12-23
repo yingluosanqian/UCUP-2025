@@ -73,8 +73,6 @@ struct CoreManager {
     for (int i = 0; i < num_cores; i++) {
       if (cores[i].earlist_free_time <= cur_time) {
         free_cores.emplace_back(i);
-        delay_time =
-            std::max(delay_time, cur_time - cores[i].earlist_free_time);
       } else {
         est = std::min(est, cores[i].earlist_free_time);
       }
@@ -82,7 +80,6 @@ struct CoreManager {
     if (free_cores.size() > 1) {
       est = cur_time;
     }
-    perf_core_delay_time += delay_time;
     return {free_cores, est};
   }
 
@@ -791,6 +788,10 @@ int main() {
         }
         out_s << std::endl;
 
+        float delay_time =
+            cur_time - core_manager.cores[core_id].earlist_free_time;
+        perf_core_delay_time += delay_time;
+
         int overhead = scheduler.eval_overhead(core_id, node_id, exec_ptrs);
         int next_avai_time = cur_time + overhead;
         scheduler.exec(exec_ptrs, core_id, next_avai_time);
@@ -823,6 +824,8 @@ int main() {
       if (do_finish(cur_time))
         break;
     }
+
+    return cur_time;
   };
 
   // Solve
@@ -844,7 +847,7 @@ int main() {
       perf_recv_count = 0;
       perf_core_delay_time = 0;
 
-      solve_subtask();
+      float finish_time = solve_subtask();
       std::cerr << "Subtask " << i << std::endl;
       std::cerr << "perf_recv_count=" << perf_recv_count << std::endl;
       std::cerr << "exec_count=" << perf_exec_count << std::endl;
@@ -855,8 +858,6 @@ int main() {
       std::cerr << "all_switch=" << perf_num_switch << std::endl;
       std::cerr << "avg_switch_rate=" << perf_num_switch_rate / perf_exec_count
                 << std::endl;
-      std::cerr << "avg_cid_hit=" << perf_cid_hit / perf_exec_count
-                << std::endl;
       std::cerr << "avg_min_salck=" << perf_min_slack_avg / perf_exec_count
                 << std::endl;
       std::cerr << "fail_max_batch_rate="
@@ -865,6 +866,7 @@ int main() {
                 << perf_avg_avail_cores / perf_exec_count << std::endl;
       std::cerr << "perf_avg_core_delay_time="
                 << perf_core_delay_time / perf_exec_count << std::endl;
+      std::cerr << "finish time=" << finish_time << std::endl;
       std::cerr << std::endl;
     }
   };
