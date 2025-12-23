@@ -269,6 +269,9 @@ void ComputeScore() {
         if (duration <= 0)
             Fail();
         numTimeout += duration > pkts[i].timeout;
+        // if (duration > pkts[i].timeout) {
+        //     std::cerr << "Timeout=" << i << std::endl;
+        // }
         // tout<<pkts[i].arrive<<" "<<pkts[i].departure<<"
         // "<<pkts[i].timeout<<endl;
     }

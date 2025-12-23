@@ -1,0 +1,245 @@
+  sol: Recv [1] 
+  sol: Recv [21] 
+  sol: Recv [41] 
+  sol: Recv [61] 
+  sol: Recv [81] 
+  sol: Recv [101] 1:121 2:121 3:121 
+  sol: E cur_time=121 core_id=1 node_id=1 batch=3 id=3 id=1 id=2 NextAvai:150
+  sol: Recv [130] 
+  sol: Recv [150] 
+  sol: E cur_time=150 core_id=1 node_id=2 batch=3 id=3 id=1 id=2 NextAvai:192
+  sol: Recv [170] 
+  sol: Recv [190] 
+  sol: E cur_time=192 core_id=1 node_id=3 batch=3 id=3 id=1 id=2 NextAvai:229
+  sol: Recv [210] 
+  sol: E cur_time=229 core_id=1 node_id=8 batch=2 id=1 id=3 NextAvai:391
+  sol: E cur_time=229 core_id=2 node_id=8 batch=1 id=2 NextAvai:260
+  sol: Recv [230] 
+  sol: Recv [250] 
+  sol: E cur_time=260 core_id=2 node_id=7 batch=1 id=2 NextAvai:285
+  sol: Recv [270] 
+  sol: E cur_time=285 core_id=2 node_id=6 batch=1 id=2 NextAvai:300
+  sol: Recv [290] 
+  sol: E cur_time=300 core_id=2 node_id=15 batch=1 id=2 NextAvai:310
+  sol: Recv [310] 
+  sol: E cur_time=310 core_id=2 node_id=20 batch=1 id=2 NextAvai:320
+  sol: E cur_time=320 core_id=2 node_id=3 batch=1 id=2 NextAvai:337
+  sol: Recv [330] 
+  sol: E cur_time=337 core_id=2 node_id=8 batch=1 id=2 NextAvai:367
+  sol: Recv [350] 
+  sol: E cur_time=367 core_id=2 node_id=7 batch=1 id=2 NextAvai:392
+  sol: Recv [370] 
+  sol: Recv [390] 
+  sol: E cur_time=391 core_id=1 node_id=7 batch=2 id=1 id=3 NextAvai:429
+  sol: E cur_time=392 core_id=2 node_id=6 batch=1 id=2 NextAvai:407
+  sol: E cur_time=407 core_id=2 node_id=15 batch=1 id=2 NextAvai:417
+  sol: Recv [410] 4:430 
+  sol: E cur_time=417 core_id=2 node_id=20 batch=1 id=2 NextAvai:427
+  sol: E cur_time=427 core_id=2 node_id=3 batch=1 id=2 NextAvai:444
+  sol: E cur_time=429 core_id=1 node_id=6 batch=2 id=1 id=3 NextAvai:450
+  sol: Recv [430] 
+  sol: E cur_time=444 core_id=2 node_id=8 batch=1 id=2 NextAvai:474
+  sol: Recv [450] 
+  sol: E cur_time=450 core_id=1 node_id=15 batch=2 id=1 id=3 NextAvai:468
+  sol: E cur_time=468 core_id=1 node_id=20 batch=2 id=1 id=3 NextAvai:483
+  sol: Recv [470] 
+  sol: E cur_time=474 core_id=2 node_id=7 batch=1 id=2 NextAvai:499
+  sol: E cur_time=483 core_id=1 node_id=3 batch=2 id=1 id=3 NextAvai:510
+  sol: Recv [490] 
+  sol: E cur_time=499 core_id=2 node_id=6 batch=1 id=2 NextAvai:514
+  sol: Recv [510] 
+  sol: E cur_time=510 core_id=1 node_id=8 batch=2 id=1 id=3 NextAvai:672
+  sol: E cur_time=514 core_id=2 node_id=15 batch=1 id=2 NextAvai:524
+  sol: E cur_time=524 core_id=2 node_id=20 batch=1 id=2 NextAvai:534
+  sol: Recv [530] 
+  sol: E cur_time=534 core_id=2 node_id=3 batch=1 id=2 NextAvai:551
+  sol: Recv [550] 
+  sol: E cur_time=551 core_id=2 node_id=7 batch=1 id=2 NextAvai:576
+  sol: Recv [570] 
+  sol: E cur_time=576 core_id=2 node_id=6 batch=1 id=2 NextAvai:591
+  sol: Recv [590] 
+  sol: E cur_time=591 core_id=2 node_id=16 batch=1 id=2 NextAvai:598
+  sol: E cur_time=598 core_id=2 node_id=17 batch=1 id=2 NextAvai:608
+  sol: E cur_time=608 core_id=2 node_id=1 batch=1 id=4 NextAvai:629
+  sol: Recv [610] 
+  sol: E cur_time=629 core_id=2 node_id=2 batch=1 id=4 NextAvai:659
+  sol: Recv [630] 
+  sol: Recv [650] 
+  sol: E cur_time=659 core_id=2 node_id=3 batch=1 id=4 NextAvai:676
+  sol: Recv [670] 
+  sol: E cur_time=672 core_id=1 node_id=7 batch=2 id=1 id=3 NextAvai:710
+  sol: E cur_time=676 core_id=2 node_id=4 batch=1 id=4 NextAvai:681
+  sol: E cur_time=681 core_id=2 node_id=5 batch=1 id=4 NextAvai:694
+  sol: Recv [690] 
+  sol: E cur_time=694 core_id=2 node_id=6 batch=1 id=4 NextAvai:709
+  sol: E cur_time=709 core_id=2 node_id=10 batch=1 id=4 NextAvai:712
+  sol: Recv [710] 
+  sol: E cur_time=710 core_id=1 node_id=6 batch=2 id=1 id=3 NextAvai:731
+  sol: Recv [730] 
+  sol: E cur_time=731 core_id=1 node_id=15 batch=2 id=1 id=3 NextAvai:749
+  sol: E cur_time=749 core_id=1 node_id=20 batch=2 id=1 id=3 NextAvai:764
+  sol: Recv [750] 
+  sol: E cur_time=764 core_id=1 node_id=3 batch=2 id=1 id=3 NextAvai:791
+  sol: Recv [770] 
+  sol: Recv [790] 
+  sol: E cur_time=791 core_id=1 node_id=8 batch=2 id=1 id=3 NextAvai:953
+  sol: Recv [810] 
+  sol: Recv [830] 
+  sol: Recv [850] 5:870 
+  sol: E cur_time=870 core_id=2 node_id=1 batch=1 id=5 NextAvai:891
+  sol: Recv [871] 
+  sol: Recv [891] 
+  sol: E cur_time=891 core_id=2 node_id=3 batch=1 id=5 NextAvai:908
+  sol: E cur_time=908 core_id=2 node_id=7 batch=1 id=5 NextAvai:933
+  sol: Recv [911] 
+  sol: Recv [931] 
+  sol: E cur_time=933 core_id=2 node_id=6 batch=1 id=5 NextAvai:948
+  sol: E cur_time=948 core_id=2 node_id=9 batch=1 id=5 NextAvai:975
+  sol: Recv [951] 
+  sol: E cur_time=953 core_id=1 node_id=7 batch=2 id=3 id=1 NextAvai:991
+  sol: Recv [971] 
+  sol: E cur_time=975 core_id=2 node_id=3 batch=1 id=5 NextAvai:992
+  sol: Recv [991] 
+  sol: E cur_time=991 core_id=1 node_id=6 batch=2 id=3 id=1 NextAvai:1012
+  sol: E cur_time=992 core_id=2 node_id=8 batch=1 id=5 NextAvai:1104
+  sol: Recv [1011] 
+  sol: E cur_time=1012 core_id=1 node_id=15 batch=2 id=3 id=1 NextAvai:1030
+  sol: E cur_time=1030 core_id=1 node_id=20 batch=2 id=3 id=1 NextAvai:1045
+  sol: Recv [1031] 6:1051 
+  sol: E cur_time=1045 core_id=1 node_id=3 batch=2 id=3 id=1 NextAvai:1072
+  sol: Recv [1052] 
+  sol: Recv [1072] 
+  sol: E cur_time=1072 core_id=1 node_id=1 batch=1 id=6 NextAvai:1093
+  sol: Recv [1092] 
+  sol: E cur_time=1093 core_id=1 node_id=2 batch=1 id=6 NextAvai:1123
+  sol: E cur_time=1104 core_id=2 node_id=9 batch=1 id=5 NextAvai:1131
+  sol: Recv [1112] 7:1132 
+  sol: E cur_time=1123 core_id=1 node_id=3 batch=1 id=6 NextAvai:1140
+  sol: E cur_time=1131 core_id=2 node_id=3 batch=1 id=5 NextAvai:1148
+  sol: Recv [1132] 8:1152 
+  sol: E cur_time=1140 core_id=1 node_id=8 batch=1 id=6 NextAvai:1207
+  sol: E cur_time=1148 core_id=2 node_id=7 batch=2 id=5 id=3 NextAvai:1187
+  sol: Recv [1167] 9:1187 
+  sol: Recv [1187] 10:1207 
+  sol: E cur_time=1187 core_id=2 node_id=6 batch=2 id=5 id=3 NextAvai:1208
+  sol: E cur_time=1207 core_id=1 node_id=1 batch=3 id=9 id=7 id=10 NextAvai:1236
+  sol: E cur_time=1208 core_id=2 node_id=16 batch=2 id=5 id=3 NextAvai:1223
+  sol: Recv [1209] 
+  sol: E cur_time=1223 core_id=2 node_id=17 batch=2 id=5 id=3 NextAvai:1235
+  sol: Recv [1229] 
+  sol: E cur_time=1235 core_id=2 node_id=7 batch=2 id=6 id=1 NextAvai:1275
+  sol: E cur_time=1236 core_id=1 node_id=2 batch=1 id=9 NextAvai:1266
+  sol: Recv [1249] 
+  sol: E cur_time=1266 core_id=1 node_id=3 batch=2 id=9 id=7 NextAvai:1293
+  sol: Recv [1269] 
+  sol: E cur_time=1275 core_id=2 node_id=6 batch=2 id=6 id=1 NextAvai:1296
+  sol: Recv [1289] 
+  sol: E cur_time=1293 core_id=1 node_id=7 batch=2 id=9 id=7 NextAvai:1331
+  sol: E cur_time=1296 core_id=2 node_id=15 batch=1 id=6 NextAvai:1306
+  sol: E cur_time=1306 core_id=2 node_id=20 batch=1 id=6 NextAvai:1316
+  sol: Recv [1309] 
+  sol: E cur_time=1316 core_id=2 node_id=3 batch=2 id=6 id=10 NextAvai:1344
+  sol: Recv [1329] 
+  sol: E cur_time=1331 core_id=1 node_id=6 batch=2 id=9 id=7 NextAvai:1352
+  sol: E cur_time=1344 core_id=2 node_id=8 batch=2 id=6 id=10 NextAvai:1452
+  sol: Recv [1349] 
+  sol: E cur_time=1352 core_id=1 node_id=9 batch=2 id=9 id=7 NextAvai:1389
+  sol: Recv [1369] 
+  sol: Recv [1389] 
+  sol: E cur_time=1389 core_id=1 node_id=3 batch=2 id=9 id=7 NextAvai:1416
+  sol: Recv [1409] 
+  sol: E cur_time=1416 core_id=1 node_id=8 batch=2 id=9 id=7 NextAvai:1494
+  sol: Recv [1429] 
+  sol: Recv [1449] 
+  sol: E cur_time=1452 core_id=2 node_id=7 batch=1 id=6 NextAvai:1477
+  sol: Recv [1469] 
+  sol: E cur_time=1477 core_id=2 node_id=6 batch=1 id=6 NextAvai:1492
+  sol: Recv [1489] 
+  sol: E cur_time=1492 core_id=2 node_id=15 batch=1 id=6 NextAvai:1502
+  sol: E cur_time=1494 core_id=1 node_id=7 batch=1 id=9 NextAvai:1519
+  sol: E cur_time=1502 core_id=2 node_id=20 batch=1 id=6 NextAvai:1512
+  sol: Recv [1509] 
+  sol: E cur_time=1512 core_id=2 node_id=3 batch=1 id=6 NextAvai:1529
+  sol: E cur_time=1519 core_id=1 node_id=6 batch=1 id=9 NextAvai:1534
+  sol: Recv [1529] 
+  sol: E cur_time=1529 core_id=2 node_id=8 batch=1 id=6 NextAvai:1596
+  sol: E cur_time=1534 core_id=1 node_id=16 batch=2 id=9 id=1 NextAvai:1550
+  sol: Recv [1549] 
+  sol: E cur_time=1550 core_id=1 node_id=18 batch=1 id=9 NextAvai:1563
+  sol: E cur_time=1563 core_id=1 node_id=19 batch=1 id=9 NextAvai:1567
+  sol: E cur_time=1567 core_id=1 node_id=20 batch=1 id=9 NextAvai:1577
+  sol: Recv [1569] 
+  sol: E cur_time=1577 core_id=1 node_id=3 batch=1 id=9 NextAvai:1594
+  sol: Recv [1589] 
+  sol: E cur_time=1594 core_id=1 node_id=4 batch=1 id=9 NextAvai:1599
+  sol: E cur_time=1596 core_id=2 node_id=9 batch=2 id=7 id=10 NextAvai:1634
+  sol: E cur_time=1599 core_id=1 node_id=6 batch=1 id=9 NextAvai:1614
+  sol: Recv [1609] 
+  sol: E cur_time=1614 core_id=1 node_id=10 batch=1 id=9 NextAvai:1617
+  sol: E cur_time=1617 core_id=1 node_id=7 batch=1 id=6 NextAvai:1643
+  sol: Recv [1629] 
+  sol: E cur_time=1634 core_id=2 node_id=3 batch=2 id=7 id=10 NextAvai:1661
+  sol: E cur_time=1643 core_id=1 node_id=6 batch=1 id=6 NextAvai:1658
+  sol: Recv [1649] 
+  sol: E cur_time=1658 core_id=1 node_id=1 batch=1 id=8 NextAvai:1679
+  sol: E cur_time=1661 core_id=2 node_id=7 batch=1 id=7 NextAvai:1686
+  sol: Recv [1669] 
+  sol: E cur_time=1679 core_id=1 node_id=8 batch=1 id=10 NextAvai:1722
+  sol: E cur_time=1686 core_id=2 node_id=6 batch=1 id=7 NextAvai:1701
+  sol: Recv [1689] 
+  sol: E cur_time=1701 core_id=2 node_id=15 batch=1 id=6 NextAvai:1712
+  sol: Recv [1709] 
+  sol: E cur_time=1712 core_id=2 node_id=16 batch=1 id=7 NextAvai:1719
+  sol: E cur_time=1719 core_id=2 node_id=20 batch=1 id=6 NextAvai:1729
+  sol: E cur_time=1722 core_id=1 node_id=17 batch=2 id=7 id=1 NextAvai:1735
+  sol: Recv [1729] 
+  sol: E cur_time=1729 core_id=2 node_id=2 batch=1 id=8 NextAvai:1760
+  sol: E cur_time=1735 core_id=1 node_id=3 batch=1 id=6 NextAvai:1753
+  sol: Recv [1749] 
+  sol: E cur_time=1753 core_id=1 node_id=9 batch=1 id=10 NextAvai:1780
+  sol: E cur_time=1760 core_id=2 node_id=7 batch=1 id=6 NextAvai:1786
+  sol: Recv [1769] 
+  sol: E cur_time=1780 core_id=1 node_id=3 batch=2 id=10 id=8 NextAvai:1808
+  sol: E cur_time=1786 core_id=2 node_id=6 batch=1 id=6 NextAvai:1801
+  sol: Recv [1789] 
+  sol: E cur_time=1801 core_id=2 node_id=16 batch=1 id=6 NextAvai:1808
+  sol: E cur_time=1808 core_id=1 node_id=7 batch=1 id=8 NextAvai:1833
+  sol: E cur_time=1808 core_id=2 node_id=9 batch=1 id=10 NextAvai:1836
+  sol: Recv [1809] 
+  sol: Recv [1829] 
+  sol: E cur_time=1833 core_id=1 node_id=17 batch=1 id=6 NextAvai:1844
+  sol: E cur_time=1836 core_id=2 node_id=6 batch=2 id=8 id=10 NextAvai:1858
+  sol: Recv [1849] 
+  sol: E cur_time=1858 core_id=2 node_id=9 batch=1 id=8 NextAvai:1885
+  sol: E cur_time=1858 core_id=1 node_id=11 batch=1 id=10 NextAvai:1866
+  sol: E cur_time=1866 core_id=1 node_id=12 batch=1 id=10 NextAvai:1871
+  sol: Recv [1869] 
+  sol: E cur_time=1871 core_id=1 node_id=13 batch=1 id=10 NextAvai:1875
+  sol: E cur_time=1875 core_id=1 node_id=14 batch=1 id=10 NextAvai:1881
+  sol: E cur_time=1885 core_id=2 node_id=3 batch=1 id=8 NextAvai:1902
+  sol: Recv [1889] 
+  sol: E cur_time=1902 core_id=2 node_id=8 batch=1 id=8 NextAvai:2064
+  sol: Recv [1909] 
+  sol: Recv [1929] 
+  sol: Recv [1949] 
+  sol: Recv [1969] 
+  sol: Recv [1989] 
+  sol: Recv [2009] 
+  sol: Recv [2029] 
+  sol: Recv [2049] 
+  sol: E cur_time=2064 core_id=2 node_id=7 batch=1 id=8 NextAvai:2089
+  sol: Recv [2069] 
+  sol: Recv [2089] 
+  sol: E cur_time=2089 core_id=2 node_id=6 batch=1 id=8 NextAvai:2104
+  sol: E cur_time=2104 core_id=2 node_id=16 batch=1 id=8 NextAvai:2111
+  sol: Recv [2109] 
+  sol: E cur_time=2111 core_id=2 node_id=18 batch=1 id=8 NextAvai:2124
+  sol: E cur_time=2124 core_id=2 node_id=19 batch=1 id=8 NextAvai:2128
+  sol: E cur_time=2128 core_id=2 node_id=20 batch=1 id=8 NextAvai:2138
+  sol: Recv [2129] 
+  sol: E cur_time=2138 core_id=2 node_id=3 batch=1 id=8 NextAvai:2155
+  sol: Recv [2149] 
+  sol: E cur_time=2155 core_id=2 node_id=4 batch=1 id=8 NextAvai:2160
+  sol: E cur_time=2160 core_id=2 node_id=6 batch=1 id=8 NextAvai:2175
+  sol: Recv [2169] 
+  sol: E cur_time=2175 core_id=2 node_id=10 batch=1 id=8 NextAvai:2178

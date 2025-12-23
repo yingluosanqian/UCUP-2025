@@ -43,7 +43,7 @@ case "$solver_path" in
   *.cpp)
     solver_bin="./${solver_base}.bin"
     echo "[build] g++ $solver_path -> $solver_bin"
-    g++ -std=c++17 -O2 -pipe -Wall -Werror "$solver_path" -o "$solver_bin"
+    g++ -std=c++17 -O2 -pipe -Wall "$solver_path" -o "$solver_bin"
     solver_cmd=("$solver_bin")
     ;;
   *)
